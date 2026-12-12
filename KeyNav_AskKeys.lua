@@ -1,11 +1,12 @@
 -- Keyboard control of these questions: our "Destroy ...?" and the game's "Sell
 -- all junk?", "make this inn your new home?", a trainer's "you may only know two
 -- professions", "... has challenged you to a duel", "Release Spirit", the
--- spirit healer's offer to resurrect you, "Resurrect now?" at your corpse, and
--- those of the auction house and the mailbox: left and right choose a button, Enter presses the chosen one, Escape
+-- spirit healer's offer to resurrect you, "Resurrect now?" at your corpse,
+-- "Equipping this item will bind it to you", and those of the auction house and the mailbox: left and right choose a button, Enter presses the chosen one, Escape
 -- closes the question where the game allows it.
 -- Destroying starts on No, because it cannot be undone, and so does a duel,
--- because it can pop up just as you press Enter. Release Spirit starts on
+-- because it can pop up just as you press Enter. Binding an item to you cannot be
+-- undone either, so that starts on Cancel. Release Spirit starts on
 -- nothing, so Enter still opens chat to ask for a resurrection until an arrow
 -- key has chosen a button. The spirit healer starts on Yes only when it costs
 -- nothing. Cancelling an auction loses the deposit, so it starts on No, and so
@@ -92,6 +93,26 @@ local PRESS = KeyButton("KeyNavButtonAskPress", function()
     if dialog and choice ~= NOTHING then dialog:GetButton(choice):Click() end
 end)
 
+-- Equipping or using an item may be refused to addon code, so for the questions
+-- about binding one the game's own secure button presses the chosen button.
+local SECURE_PRESS = "KeyNavButtonAskSecurePress"
+local securePress = CreateFrame("Button", SECURE_PRESS, nil, "SecureActionButtonTemplate")
+securePress:RegisterForClicks("AnyDown")
+securePress:SetAttribute("useOnKeyDown", true)
+securePress:SetAttribute("type", "click")
+securePress:SetScript("PreClick", function(self)
+    if InCombatLockdown() then return end
+    local button = dialog and choice ~= NOTHING and dialog:GetButton(choice) or nil
+    self:SetAttribute("clickbutton", button)
+end)
+
+local BINDS_ITEM = {
+    EQUIP_BIND            = true,
+    EQUIP_BIND_REFUNDABLE = true,   -- could still be returned to its vendor
+    EQUIP_BIND_TRADEABLE  = true,   -- could still be traded to your group
+    USE_BIND              = true,
+}
+
 -- whether left or right could choose a button other than the present one
 local function HasOtherButton()
     for index = 1, MAX_BUTTONS do
@@ -113,8 +134,9 @@ function UpdateAskKeys()
         SetOverrideBindingClick(owner, true, "RIGHT", RIGHT)
     end
     if choice ~= NOTHING then
-        SetOverrideBindingClick(owner, true, "ENTER", PRESS)
-        SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
+        local press = BINDS_ITEM[dialog.which] and SECURE_PRESS or PRESS
+        SetOverrideBindingClick(owner, true, "ENTER", press)
+        SetOverrideBindingClick(owner, true, "NUMPADENTER", press)
     end
     LightChoice()
 end
@@ -169,6 +191,7 @@ question.OnHide = Answered
 local function FirstChoice(which, data)
     if which == "CONFIRM_BINDER" then return YES_BUTTON end   -- an innkeeper's new home
     if which == "CONFIRM_PROFESSION" then return YES_BUTTON end   -- a trainer's new profession
+    if BINDS_ITEM[which] then return NO_BUTTON end   -- equipping or using binds it to you
     if which == "DUEL_REQUESTED" then return NO_BUTTON end
     if which == "DEATH" then return NOTHING end   -- Release Spirit
     if which == "RECOVER_CORPSE" then return YES_BUTTON end   -- at your corpse; only has Accept

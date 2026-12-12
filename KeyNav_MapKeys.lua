@@ -2,7 +2,7 @@
 -- once one is selected (until then Enter still opens chat). Gives them back when
 -- the map closes, in combat, and while a question, a quest, an NPC's lines, a
 -- trainer, a vendor, the auction house or the mailbox needs the same keys.
--- Meanwhile the bag and profession keys stand back.
+-- Meanwhile the bag, profession and talent keys stand back.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton     = ns.KeyButton
