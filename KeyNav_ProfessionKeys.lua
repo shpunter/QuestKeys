@@ -1,8 +1,8 @@
 -- Takes the arrow keys while the professions window is open, and Enter once
 -- something is selected (until then Enter still opens chat). Gives them back
 -- when it closes, in combat, and while a question, a quest, an NPC's lines, a
--- trainer, a vendor, the auction house, the mailbox or the world map needs the
--- same keys. Meanwhile the bag keys stand back.
+-- trainer, a vendor, the auction house, the mailbox, the world map or the talents
+-- window needs the same keys. Meanwhile the bag keys stand back.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton     = ns.KeyButton
@@ -63,8 +63,8 @@ local function UpdateProfessionKeys()
     ClearOverrideBindings(owner)
     local open = ProfessionsFrame and ProfessionsFrame:IsVisible() or false
     local crafting = open and not (inCombat or ns.asking or ns.questing or ns.talking
-        or ns.training or ns.shopping or ns.mapping or ns.VendorOpen()
-        or ns.AuctionOpen() or ns.MailOpen())
+        or ns.training or ns.shopping or ns.mapping or ns.choosingTalents
+        or ns.VendorOpen() or ns.AuctionOpen() or ns.MailOpen())
     if crafting then
         for key, button in pairs(ARROWS) do
             SetOverrideBindingClick(owner, true, key, button)

@@ -2,8 +2,8 @@
 -- Shift, Alt or Ctrl) and Delete once a slot
 -- is selected (until then Enter still opens chat). Gives them back when the bags close,
 -- in combat, and while a quest window, an NPC's lines, a trainer, a vendor's
--- items, the auction house, the mailbox, the professions window or the world
--- map need the same keys.
+-- items, the auction house, the mailbox, the professions window, the world
+-- map or the talents window need the same keys.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton      = ns.KeyButton
@@ -78,7 +78,8 @@ local ARROWS = {}
 -- gives the keys out again from scratch, for whatever is open now
 local function UpdateKeys()
     if InCombatLockdown() then return end
-    ns.UpdateMapKeys()          -- these two stand back for the same windows
+    ns.UpdateMapKeys()          -- these three stand back for the same windows
+    ns.UpdateTalentKeys()
     ns.UpdateProfessionKeys()
     ClearOverrideBindings(owner)
     if not AnyBagOpen() then
@@ -86,7 +87,8 @@ local function UpdateKeys()
         return
     end
     if inCombat or ns.questing or ns.talking or ns.training or ns.shopping
-        or ns.auctioning or ns.mailing or ns.crafting or ns.mapping then
+        or ns.auctioning or ns.mailing or ns.crafting or ns.mapping
+        or ns.choosingTalents then
         HideMarker()
         return
     end
