@@ -23,6 +23,7 @@ local WHY_NOT = {
     [MerchantGuildBankRepairButton] = "Nothing needs repairing.",
     [MerchantSellAllJunkButton]     = "You have no junk to sell.",
 }
+local SELL_JUNK = MerchantSellAllJunkButton
 local LAST_SOLD = MerchantBuyBackItemItemButton
 local TABS = { [MerchantFrameTab1] = true, [MerchantFrameTab2] = true }
 
@@ -138,6 +139,11 @@ local function ShowShopSelection()
     if button then Select(button) end
 end
 
+-- what a vendor starts on: selling junk, also when there is none right now
+local function SelectSellJunk()
+    if not Selected() and SELL_JUNK:IsVisible() then Select(SELL_JUNK) end
+end
+
 local function ForgetShop()
     selected = nil
     HideShopMarker()
@@ -154,7 +160,7 @@ local function SelectNearest(row, x)
     Select(best)
 end
 
--- Arrow key: the first press selects the first item, the next ones move. Up and
+-- Arrow key: moves the selection, or selects the first item when there is none. Up and
 -- down also turn the pages. Up from the very first row goes round to the
 -- buttons below the items, so they are never far away.
 -- False when there is nothing further that way.
@@ -215,6 +221,7 @@ end
 -- shared with the other KeyNav files
 ns.ShopSelected      = Selected
 ns.ShowShopSelection = ShowShopSelection
+ns.SelectSellJunk    = SelectSellJunk
 ns.RefreshShop       = RefreshShop
 ns.HideShopMarker    = HideShopMarker
 ns.ForgetShop        = ForgetShop

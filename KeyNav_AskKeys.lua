@@ -1,9 +1,23 @@
--- Keyboard control of three questions, our "Destroy ...?" and the game's "Sell
--- all junk?" and "make this inn your new home?": left and right choose Yes or
--- No, Enter presses the chosen one, Escape closes it (the game does that).
--- Destroying starts on No, because it cannot be undone; the others start on Yes.
--- While a question is open the bag, quest, talk, trainer and vendor keys
--- stand back.
+-- Keyboard control of these questions: our "Destroy ...?" and the game's "Sell
+-- all junk?", "make this inn your new home?", a trainer's "you may only know two
+-- professions", "... has challenged you to a duel", "Release Spirit", the
+-- spirit healer's offer to resurrect you, "Resurrect now?" at your corpse, and
+-- those of the auction house and the mailbox: left and right choose a button, Enter presses the chosen one, Escape
+-- closes the question where the game allows it.
+-- Destroying starts on No, because it cannot be undone, and so does a duel,
+-- because it can pop up just as you press Enter. Release Spirit starts on
+-- nothing, so Enter still opens chat to ask for a resurrection until an arrow
+-- key has chosen a button. The spirit healer starts on Yes only when it costs
+-- nothing. Cancelling an auction loses the deposit, so it starts on No, and so
+-- does the warning about a strange price. At the mailbox, paying for what is in a
+-- letter, deleting one that isn't empty and sending an item you could still return
+-- to its vendor start on No as well. The others start on Yes, also bidding
+-- and buying out: those take two presses of Enter before the question comes.
+-- When the only button is already chosen, left and right stay with the game, so
+-- you can still turn with them while "Resurrect now?" is open.
+-- While a question is open the bag, quest, talk, trainer, vendor, auction and
+-- mail keys stand back. The question itself stands back while a button is selected
+-- in the row that opens the game's windows.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton          = ns.KeyButton
@@ -12,13 +26,20 @@ local UpdateQuestKeys    = ns.UpdateQuestKeys
 local UpdateTalkKeys     = ns.UpdateTalkKeys
 local UpdateTrainerKeys  = ns.UpdateTrainerKeys
 local UpdateMerchantKeys = ns.UpdateMerchantKeys
+local UpdateAuctionKeys  = ns.UpdateAuctionKeys
+local UpdateMailKeys     = ns.UpdateMailKeys
 
 local YES_BUTTON, NO_BUTTON = 1, 2
+local NOTHING = 0       -- no button is chosen yet
+local MAX_BUTTONS = 4   -- the most this window can have; unused ones are hidden
 
 local owner = CreateFrame("Frame")
 local inCombat = InCombatLockdown()
 local dialog           -- the open question, or nil
 local choice = NO_BUTTON
+-- A duel can come while another question is open. The newest one has the keys,
+-- the older ones wait here and get them back when it closes.
+local waiting = {}
 
 -- The chosen button gets the game's own mouse-over look. The game reuses these
 -- buttons for its other questions, so the look must always be taken off again.
@@ -29,80 +50,162 @@ local function Unlight()
     lit = nil
 end
 
-local function Choose(index)
-    if not dialog then return end
+local function LightChoice()
     Unlight()
-    choice = index
-    lit = dialog:GetButton(index)
+    if choice == NOTHING then return end
+    lit = dialog:GetButton(choice)
     lit:LockHighlight()
 end
 
-local CHOOSE_YES = KeyButton("KeyNavButtonAskYes", function() Choose(YES_BUTTON) end)
-local CHOOSE_NO  = KeyButton("KeyNavButtonAskNo", function() Choose(NO_BUTTON) end)
-local PRESS      = KeyButton("KeyNavButtonAskPress", function()
-    if dialog then dialog:GetButton(choice):Click() end
+local UpdateAskKeys
+
+-- chooses the first button that is showing, looking from one index to another
+local function ChooseShown(from, to, step)
+    for index = from, to, step do
+        local button = dialog:GetButton(index)
+        if button and button:IsShown() then
+            choice = index
+            UpdateAskKeys()   -- the first choice also takes Enter
+            return
+        end
+    end
+end
+
+-- with nothing chosen yet, left takes the leftmost button and right the rightmost
+local LEFT = KeyButton("KeyNavButtonAskLeft", function()
+    if not dialog then return end
+    if choice == NOTHING then
+        ChooseShown(1, MAX_BUTTONS, 1)
+    else
+        ChooseShown(choice - 1, 1, -1)
+    end
+end)
+local RIGHT = KeyButton("KeyNavButtonAskRight", function()
+    if not dialog then return end
+    if choice == NOTHING then
+        ChooseShown(MAX_BUTTONS, 1, -1)
+    else
+        ChooseShown(choice + 1, MAX_BUTTONS, 1)
+    end
+end)
+local PRESS = KeyButton("KeyNavButtonAskPress", function()
+    if dialog and choice ~= NOTHING then dialog:GetButton(choice):Click() end
 end)
 
-local function UpdateAskKeys()
+-- whether left or right could choose a button other than the present one
+local function HasOtherButton()
+    for index = 1, MAX_BUTTONS do
+        local button = dialog:GetButton(index)
+        if index ~= choice and button and button:IsShown() then return true end
+    end
+    return false
+end
+
+function UpdateAskKeys()
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
-    if not dialog or inCombat then
+    if not dialog or inCombat or ns.inMenu then
         Unlight()   -- in combat the question is for the mouse
         return
     end
-    SetOverrideBindingClick(owner, true, "LEFT", CHOOSE_YES)
-    SetOverrideBindingClick(owner, true, "RIGHT", CHOOSE_NO)
-    SetOverrideBindingClick(owner, true, "ENTER", PRESS)
-    SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
-    Choose(choice)
+    if HasOtherButton() then
+        SetOverrideBindingClick(owner, true, "LEFT", LEFT)
+        SetOverrideBindingClick(owner, true, "RIGHT", RIGHT)
+    end
+    if choice ~= NOTHING then
+        SetOverrideBindingClick(owner, true, "ENTER", PRESS)
+        SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
+    end
+    LightChoice()
+end
+
+-- for the other files, a selection in that row counts as a question too
+local function UpdateAllKeys()
+    ns.asking = dialog ~= nil or ns.inMenu or false
+    UpdateBagKeys()
+    UpdateQuestKeys()
+    UpdateTalkKeys()
+    UpdateTrainerKeys()
+    UpdateMerchantKeys()
+    UpdateAuctionKeys()
+    UpdateMailKeys()
+    UpdateAskKeys()
 end
 
 local function Asked(shown, firstChoice)
+    ns.LeaveMenu()   -- the newest has the keys
     Unlight()
+    if dialog and dialog ~= shown then
+        table.insert(waiting, { dialog = dialog, choice = choice })
+    end
     dialog, choice = shown, firstChoice
-    ns.asking = true
-    UpdateBagKeys()
-    UpdateQuestKeys()
-    UpdateTalkKeys()
-    UpdateTrainerKeys()
-    UpdateMerchantKeys()
-    UpdateAskKeys()
+    UpdateAllKeys()
 end
 
 local function Answered(hidden)
-    if hidden ~= dialog then return end
-    dialog = nil
-    ns.asking = false
+    if hidden ~= dialog then
+        for i = #waiting, 1, -1 do
+            if waiting[i].dialog == hidden then table.remove(waiting, i) end
+        end
+        return
+    end
     Unlight()
-    UpdateAskKeys()
-    UpdateBagKeys()
-    UpdateQuestKeys()
-    UpdateTalkKeys()
-    UpdateTrainerKeys()
-    UpdateMerchantKeys()
+    local older = table.remove(waiting)
+    if older then
+        dialog, choice = older.dialog, older.choice
+        UpdateAskKeys()
+        return
+    end
+    dialog = nil
+    UpdateAllKeys()
 end
 
 local question = StaticPopupDialogs["KEYNAV_DESTROY"]
 question.OnShow = function(shown) Asked(shown, NO_BUTTON) end
 question.OnHide = Answered
 
--- The game asks many things with this same window; only these two are ours.
-local function IsOurs(which, data)
-    if which == "CONFIRM_BINDER" then return true end   -- an innkeeper's new home
-    return which == "GENERIC_CONFIRMATION" and data
-        and data.text == SELL_ALL_JUNK_ITEMS_POPUP
+-- The game asks many things with this same window; only these are ours.
+-- Returns the button to start on, or nil when the question is not ours.
+local function FirstChoice(which, data)
+    if which == "CONFIRM_BINDER" then return YES_BUTTON end   -- an innkeeper's new home
+    if which == "CONFIRM_PROFESSION" then return YES_BUTTON end   -- a trainer's new profession
+    if which == "DUEL_REQUESTED" then return NO_BUTTON end
+    if which == "DEATH" then return NOTHING end   -- Release Spirit
+    if which == "RECOVER_CORPSE" then return YES_BUTTON end   -- at your corpse; only has Accept
+    -- The spirit healer: the game has one question for low levels, who pay
+    -- nothing, and others that warn of sickness or damaged items.
+    if which == "XP_LOSS_NO_SICKNESS_NO_DURABILITY" then return YES_BUTTON end
+    if which:find("^XP_LOSS") then return NO_BUTTON end
+    if which == "BUYOUT_AUCTION" or which == "BID_AUCTION" then return YES_BUTTON end
+    if which == "CANCEL_AUCTION" or which == "AUCTION_HOUSE_POST_WARNING" then return NO_BUTTON end
+    if which == "AUCTION_HOUSE_POST_ERROR" then return YES_BUTTON end   -- only has Okay
+    if which == "COD_CONFIRMATION" or which == "DELETE_MAIL" or which == "DELETE_MONEY"
+        or which == "CONFIRM_MAIL_ITEM_UNREFUNDABLE" then
+        return NO_BUTTON
+    end
+    if which == "COD_ALERT" then return YES_BUTTON end   -- only has Close
+    if which == "GENERIC_CONFIRMATION" and data
+        and data.text == SELL_ALL_JUNK_ITEMS_POPUP then
+        return YES_BUTTON
+    end
+    return nil
 end
 
 local hooked = {}
 hooksecurefunc("StaticPopup_Show", function(which, _, _, data)
-    if not IsOurs(which, data) then return end
+    local firstChoice = FirstChoice(which, data)
+    if not firstChoice then return end
     local shown = StaticPopup_FindVisible(which, data)
     if not shown then return end
     if not hooked[shown] then
         hooked[shown] = true
-        shown:HookScript("OnHide", Answered)
+        -- A frame inside the window is hidden together with it. The window's own
+        -- script won't do: the game replaces it while a buyout is on its way.
+        local inside = CreateFrame("Frame", nil, shown)
+        inside.ignoreInLayout = true
+        inside:SetScript("OnHide", function() Answered(shown) end)
     end
-    Asked(shown, YES_BUTTON)
+    Asked(shown, firstChoice)
 end)
 
 owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
@@ -111,3 +214,6 @@ owner:SetScript("OnEvent", function(_, event)
     inCombat = event == "PLAYER_REGEN_DISABLED"
     UpdateAskKeys()
 end)
+
+-- shared with the other KeyNav files
+ns.UpdateAllKeys = UpdateAllKeys

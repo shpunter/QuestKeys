@@ -1,9 +1,14 @@
--- Getting rid of the selected item: sells it when a vendor is open, otherwise
--- offers to destroy it. Destroying cannot be undone, so it always asks first.
+-- Getting rid of the selected item: sells it when a vendor is open, puts it up
+-- for sale at the auction house, puts it into the letter you are writing at a
+-- mailbox, otherwise offers to destroy it. Destroying
+-- cannot be undone, so it always asks first. Also checks whether the selected
+-- item is one to disenchant.
 local ADDON, ns = ...
 -- from the file loaded before this one
 local SelectedButton = ns.SelectedButton
 
+local DISENCHANT = 13262   -- the spell
+local UNCOMMON = 2   -- from this quality up equipment can be disenchanted
 local RARE = 3   -- from this quality up the game makes you type DELETE
 
 local function Warn(text)
@@ -42,7 +47,8 @@ StaticPopupDialogs["KEYNAV_DESTROY"] = {
     timeout = 0,
 }
 
-local function SellOrDestroy()
+-- the selected item's bag, slot and info; nothing when it can't be touched now
+local function SelectedItem()
     -- every way out says why, so a silent key press means the key never arrived
     local button = SelectedButton()
     if not button then
@@ -63,6 +69,35 @@ local function SellOrDestroy()
         Warn("That item is busy. Try again in a moment.")
         return
     end
+    return bag, slot, info
+end
+
+-- The spell to cast and the bag and slot to cast it on, or nothing. Only
+-- equipment passes: on anything else the spell would stay on the cursor and hit
+-- the next item you use.
+local function ItemToDisenchant()
+    if not C_SpellBook.IsSpellKnown(DISENCHANT) then
+        Warn("You don't know how to disenchant.")
+        return
+    end
+    if VendorOpen() or ns.AuctionOpen() or ns.MailOpen() then
+        Warn("Close the vendor, auction house or mailbox to disenchant.")
+        return
+    end
+    local bag, slot, info = SelectedItem()
+    if not bag then return end
+    local class = select(6, C_Item.GetItemInfoInstant(info.itemID))
+    if (class ~= Enum.ItemClass.Weapon and class ~= Enum.ItemClass.Armor)
+        or (info.quality or 0) < UNCOMMON then
+        Warn("This item can't be disenchanted.")
+        return
+    end
+    return DISENCHANT, bag, slot
+end
+
+local function SellOrDestroy()
+    local bag, slot, info = SelectedItem()
+    if not bag then return end
 
     if VendorOpen() then
         if MerchantFrame.selectedTab ~= 1 then
@@ -72,6 +107,16 @@ local function SellOrDestroy()
         else
             C_Container.UseContainerItem(bag, slot)
         end
+        return
+    end
+
+    if ns.AuctionOpen() then
+        ns.SellAtAuction(SelectedButton())
+        return
+    end
+
+    if ns.SendPageOpen() then
+        ns.AttachToMail(SelectedButton())
         return
     end
 
@@ -88,6 +133,7 @@ local function SellOrDestroy()
 end
 
 -- shared with the other KeyNav files
-ns.Warn          = Warn
-ns.VendorOpen    = VendorOpen
-ns.SellOrDestroy = SellOrDestroy
+ns.Warn             = Warn
+ns.VendorOpen       = VendorOpen
+ns.SellOrDestroy    = SellOrDestroy
+ns.ItemToDisenchant = ItemToDisenchant

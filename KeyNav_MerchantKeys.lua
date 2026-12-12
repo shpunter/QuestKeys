@@ -1,6 +1,6 @@
 -- Takes the arrow keys while a vendor's window is open, and Enter once
--- something is selected (until then Enter still opens chat). Gives them back
--- when it closes, in combat, and while a question is open.
+-- something is selected, which the button that sells all junk is from the start.
+-- Gives them back when it closes, in combat, and while a question is open.
 -- The vendor opens your bags as well, so the two share the keys: they start at
 -- the vendor, right past its edge goes to the bags, left past theirs comes back.
 local ADDON, ns = ...
@@ -70,7 +70,15 @@ for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     end)
 end
 
-MerchantFrame:HookScript("OnShow", UpdateMerchantKeys)
+MerchantFrame:HookScript("OnShow", function()
+    UpdateMerchantKeys()
+    -- next frame, when the game has drawn the buttons below the items
+    C_Timer.After(0, function()
+        if not MerchantFrame:IsVisible() or inBags then return end
+        ns.SelectSellJunk()
+        UpdateMerchantKeys()   -- something is selected now, so this also takes Enter
+    end)
+end)
 MerchantFrame:HookScript("OnHide", function()
     inBags = false
     ns.ForgetShop()
