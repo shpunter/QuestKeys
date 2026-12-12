@@ -1,0 +1,352 @@
+-- The professions window: the page you are on (the overview with its skill
+-- buttons, or a profession's recipes) and the tabs down its right side. Which
+-- of these is selected, moving the selection, and what Enter does with it.
+-- The game loads this window when you first open it, so nothing here may touch
+-- ProfessionsFrame before that.
+local ADDON, ns = ...
+-- from the files loaded before this one
+local InView     = ns.InView
+local NextButton = ns.NextButton
+local Warn       = ns.Warn
+
+local PLAYER_SPELLS = Enum.SpellBookSpellBank.Player
+
+local marker = ns.NewMarker()
+local active = false    -- whether an arrow key was pressed since the window opened
+local inTabs = false    -- whether the selection is in the tabs or on the page
+local selTab            -- selected tab
+local selCard           -- selected skill button on the overview
+local selHeader         -- selected category in the recipes, or nil for a recipe
+
+---------------------------------------------------------------- the tabs
+
+local function OnOverview()
+    return ProfessionsFrame.BookPage:IsShown()
+end
+
+local function Tabs()
+    local list = { ProfessionsFrame.ProfessionsOverviewTab }
+    for _, tab in ipairs(ProfessionsFrame.rightProfessionTabs) do
+        if tab:IsShown() then list[#list + 1] = tab end
+    end
+    return list
+end
+
+-- whether a tab's page is the one on screen
+local function IsOpenTab(tab)
+    if tab == ProfessionsFrame.ProfessionsOverviewTab then return OnOverview() end
+    return not OnOverview() and Professions.IsSelectedProfession(tab.skillLine)
+end
+
+-- place of the selected tab; of the open one when none is selected
+local function TabIndex(list)
+    for i, tab in ipairs(list) do
+        if tab == selTab then return i end
+    end
+    for i, tab in ipairs(list) do
+        if IsOpenTab(tab) then return i end
+    end
+    return 1
+end
+
+---------------------------------------------------------------- the overview
+
+-- the skill buttons on screen, professions from top to bottom
+local function Cards()
+    local list = {}
+    local content = ProfessionsFrame.BookPage.ProfessionsContentFrame
+    for _, key in ipairs({ "PrimaryProfession1", "PrimaryProfession2",
+        "SecondaryProfession1", "SecondaryProfession2", "SecondaryProfession3" }) do
+        for _, button in ipairs(content[key].spellButtons) do
+            if button:IsVisible() then list[#list + 1] = button end
+        end
+    end
+    return list
+end
+
+local function SelectedCard(list)
+    for _, button in ipairs(list) do
+        if button == selCard then return button end
+    end
+    return list[1]
+end
+
+---------------------------------------------------------------- the recipes
+
+local function RecipeList()
+    return ProfessionsFrame.CraftingPage.RecipeList
+end
+
+-- categories and recipes from top to bottom, without what is folded away
+local function Lines()
+    local list = {}
+    local scroll = RecipeList().ScrollBox
+    if not scroll:IsVisible() or not scroll:HasDataProvider() then return list end
+    local provider = scroll:GetDataProvider()
+    for _, node in provider:Enumerate(nil, nil, TreeDataProviderConstants.ExcludeCollapsed) do
+        local data = node:GetData()
+        if data.recipeInfo or data.categoryInfo then list[#list + 1] = node end
+    end
+    return list
+end
+
+-- The game builds the list anew after every craft, so a category is remembered
+-- by name. Learned and unlearned recipes can have the same one.
+local function HeaderKey(node)
+    local data = node:GetData()
+    return data.categoryInfo and data.categoryInfo.categoryID .. ":" .. tostring(data.group)
+end
+
+-- Place of the selection. A recipe is the game's own selection; when it is
+-- folded away its category takes over.
+local function LineIndex(list)
+    if selHeader then
+        for i, node in ipairs(list) do
+            if HeaderKey(node) == selHeader then return i end
+        end
+    end
+    local node = RecipeList().selectionBehavior:GetFirstSelectedElementData()
+    while node do
+        for i, line in ipairs(list) do
+            if line == node then return i end
+        end
+        node = node:GetParent()
+    end
+    return 1
+end
+
+local function LineButton(node)
+    return RecipeList().ScrollBox:FindFrame(node)
+end
+
+local function LineInView(node)
+    return InView(RecipeList().ScrollBox, LineButton(node))
+end
+
+-- scrolls to a line and selects it; a recipe also shows its details
+local function SelectLine(node)
+    local list = RecipeList()
+    list.ScrollBox:ScrollToElementData(node,
+        ScrollBoxConstants.AlignNearest, 0, ScrollBoxConstants.NoScrollInterpolation)
+    selHeader = HeaderKey(node)
+    if selHeader or list.selectionBehavior:IsElementDataSelected(node) then return end
+    local button = LineButton(node)
+    if button then button:Click() end
+end
+
+---------------------------------------------------------------- showing it
+
+local function HideProfessionTip()
+    if GameTooltip:IsOwned(marker) then GameTooltip:Hide() end
+end
+
+-- The tooltip belongs to our marker: the skill buttons' own mouse-over code
+-- also touches the action bars, which addon code must leave alone.
+local function ShowProfessionTip(button)
+    HideProfessionTip()
+    if inTabs then
+        GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
+        GameTooltip:SetText(button.tooltipText)
+        GameTooltip:Show()
+    elseif OnOverview() then
+        GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
+        GameTooltip:SetSpellBookItem(ProfessionsBook_GetSpellBookItemSlot(button), PLAYER_SPELLS)
+        GameTooltip:Show()
+    end
+end
+
+local function HideProfessionMarker()
+    HideProfessionTip()
+    marker:Hide()
+end
+
+-- puts the frame on whatever is selected, wherever it is now
+local function RefreshProfession()
+    local button
+    if active then
+        if inTabs then
+            local tabs = Tabs()
+            button = tabs[TabIndex(tabs)]
+        elseif OnOverview() then
+            button = SelectedCard(Cards())
+        else
+            local lines = Lines()
+            local node = lines[LineIndex(lines)]
+            button = node and LineInView(node) and LineButton(node)
+        end
+    end
+    if not button then
+        HideProfessionMarker()
+        return nil
+    end
+    marker:PutOn(button)
+    if not inTabs and not OnOverview() then
+        -- the list cuts off what sticks out, and hands its buttons to other lines
+        marker:SetParent(RecipeList())
+        marker:SetFrameLevel(button:GetFrameLevel() + 10)
+    end
+    return button
+end
+
+local function ShowProfession()
+    local button = RefreshProfession()
+    if button then ShowProfessionTip(button) end
+end
+
+-- another page opened: start on it, or in the tabs when it is empty
+local function ProfessionPageChanged()
+    selTab, selCard, selHeader = nil, nil, nil
+    inTabs = #(OnOverview() and Cards() or Lines()) == 0
+    HideProfessionTip()
+end
+
+local function ForgetProfession()
+    active = false
+    selTab, selCard, selHeader = nil, nil, nil
+    HideProfessionMarker()
+end
+
+---------------------------------------------------------------- the keys
+
+local function MoveInTabs(dir)
+    local tabs = Tabs()
+    if dir == "LEFT" then
+        inTabs = #(OnOverview() and Cards() or Lines()) == 0
+    elseif dir ~= "RIGHT" then
+        local i = TabIndex(tabs) + (dir == "UP" and -1 or 1)
+        selTab = tabs[math.max(1, math.min(i, #tabs))]
+    end
+end
+
+local function GoToTabs()
+    inTabs, selTab = true, nil
+end
+
+local function MoveOnOverview(dir)
+    local cards = Cards()
+    local now = SelectedCard(cards)
+    local button = now and NextButton(cards, now, dir)
+    if dir == "RIGHT" and button == now then
+        GoToTabs()
+    else
+        selCard = button
+    end
+end
+
+local function MoveInRecipes(dir)
+    if dir == "RIGHT" then
+        GoToTabs()
+    elseif dir ~= "LEFT" then
+        local lines = Lines()
+        if #lines == 0 then return end
+        local i = LineIndex(lines)
+        -- one scrolled out of sight is only shown first
+        if LineInView(lines[i]) then
+            i = math.max(1, math.min(i + (dir == "UP" and -1 or 1), #lines))
+        end
+        SelectLine(lines[i])
+    end
+end
+
+-- Arrow key: the first press only shows where you are, the next ones move.
+-- Right past the edge of the page goes to the tabs, left comes back.
+local function MoveInProfessions(dir)
+    if not active then
+        active = true
+        ProfessionPageChanged()
+        local lines = not OnOverview() and Lines() or {}
+        if #lines > 0 then SelectLine(lines[LineIndex(lines)]) end
+    elseif inTabs then
+        MoveInTabs(dir)
+    elseif OnOverview() then
+        MoveOnOverview(dir)
+    else
+        MoveInRecipes(dir)
+    end
+    ShowProfession()
+end
+
+-- What the game's secure button must do to use a skill: cast its spell, or
+-- click its button when that profession is already open behind the overview.
+local function UseSkill(slot, skillLine, button)
+    local info = C_SpellBook.GetSpellBookItemInfo(slot, PLAYER_SPELLS)
+    if not info or not info.spellID then return nil end
+    if info.isPassive then
+        Warn("This skill always works, there is nothing to press.")
+        return nil
+    end
+    if Professions.IsSelectedProfession(skillLine)
+        and C_TradeSkillUI.CanTradeSkillShowCraftingUI(info.spellID) then
+        return "click", button
+    end
+    return "spell", info.spellID
+end
+
+local function PressTab()
+    local tabs = Tabs()
+    local tab = tabs[TabIndex(tabs)]
+    if IsOpenTab(tab) then
+        MoveInTabs("LEFT")
+        ShowProfession()
+        return nil
+    elseif tab == ProfessionsFrame.ProfessionsOverviewTab then
+        return "overview"
+    end
+    local button
+    for _, card in ipairs(Cards()) do
+        if card:GetID() == 1 and card:GetParent().skillLine == tab.skillLine then button = card end
+    end
+    return UseSkill(tab.spellOffsetIndex + 1, tab.skillLine, button)
+end
+
+local function PressRecipe()
+    local lines = Lines()
+    local node = lines[LineIndex(lines)]
+    if not node then return nil end
+    if not LineInView(node) then   -- crafting uses up reagents: never unseen
+        SelectLine(node)
+        ShowProfession()
+        return nil
+    end
+    if HeaderKey(node) then   -- folds the category, or unfolds it
+        selHeader = HeaderKey(node)
+        LineButton(node):Click()
+        return nil
+    end
+    local create = ProfessionsFrame.CraftingPage.CreateButton
+    if not create:IsShown() then
+        Warn(node:GetData().recipeInfo.learned and "You can't make this here."
+            or "You haven't learned this yet.")
+    elseif not create:IsEnabled() then
+        Warn(create.tooltipText or "You can't make this right now.")
+    else
+        return "click", create
+    end
+    return nil
+end
+
+-- Enter: what the secure button has to do, as its type of action and what to
+-- do it with; nil when there is nothing left for it to do.
+local function PressInProfessions()
+    if not active then return nil end
+    if inTabs then return PressTab() end
+    if not OnOverview() then return PressRecipe() end
+    local card = SelectedCard(Cards())
+    if not card then return nil end
+    return UseSkill(ProfessionsBook_GetSpellBookItemSlot(card), card:GetParent().skillLine, card)
+end
+
+-- a recipe was selected, maybe with the mouse
+local function RecipeSelected()
+    selHeader = nil
+end
+
+-- shared with the other KeyNav files
+ns.ProfessionActive      = function() return active end
+ns.ProfessionPageChanged = ProfessionPageChanged
+ns.RefreshProfession     = RefreshProfession
+ns.HideProfessionMarker  = HideProfessionMarker
+ns.ForgetProfession      = ForgetProfession
+ns.MoveInProfessions     = MoveInProfessions
+ns.PressInProfessions    = PressInProfessions
+ns.RecipeSelected        = RecipeSelected

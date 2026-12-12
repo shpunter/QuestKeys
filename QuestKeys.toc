@@ -1,0 +1,19 @@
+## Interface: 16001
+## Title: KeyNav
+## Notes: Arrow keys and Enter accept and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, train skills, buy, repair and sell junk at vendors, open professions and craft, and select, use, sell or destroy items in open bags
+## Version: 1.10
+KeyNav_KeyButton.lua
+KeyNav_Rewards.lua
+KeyNav_Bags.lua
+KeyNav_BagDrop.lua
+KeyNav_BagKeys.lua
+KeyNav_QuestKeys.lua
+KeyNav_Talk.lua
+KeyNav_TalkKeys.lua
+KeyNav_Trainer.lua
+KeyNav_TrainerKeys.lua
+KeyNav_Merchant.lua
+KeyNav_MerchantKeys.lua
+KeyNav_Professions.lua
+KeyNav_ProfessionKeys.lua
+KeyNav_AskKeys.lua
