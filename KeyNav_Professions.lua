@@ -1,6 +1,7 @@
 -- The professions window: the page you are on (the overview with its skill
--- buttons, or a profession's recipes) and the tabs down its right side. Which
--- of these is selected, moving the selection, and what Enter does with it.
+-- buttons, or a profession's recipes with the create buttons below them) and the
+-- tabs down its right side. Which of these is selected, moving the selection,
+-- and what Enter does with it.
 -- The game loads this window when you first open it, so nothing here may touch
 -- ProfessionsFrame before that.
 local ADDON, ns = ...
@@ -17,6 +18,7 @@ local inTabs = false    -- whether the selection is in the tabs or on the page
 local selTab            -- selected tab
 local selCard           -- selected skill button on the overview
 local selHeader         -- selected category in the recipes, or nil for a recipe
+local selControl        -- selected create button or the number box, or nil for the list
 
 ---------------------------------------------------------------- the tabs
 
@@ -134,6 +136,28 @@ local function SelectLine(node)
     if button then button:Click() end
 end
 
+---------------------------------------------------------------- the create buttons
+
+-- what is on screen below the recipe, from left to right
+local function Controls()
+    local page = ProfessionsFrame.CraftingPage
+    local list = {}
+    for _, control in ipairs({ page.CreateAllButton, page.CreateMultipleInputBox, page.CreateButton }) do
+        if control:IsVisible() then list[#list + 1] = control end
+    end
+    return list
+end
+
+-- nil when the selection is in the list, also because the control is gone:
+-- not every recipe can be made several times
+local function SelectedControl()
+    return selControl and selControl:IsVisible() and selControl or nil
+end
+
+local function IsNumberBox(control)
+    return control == ProfessionsFrame.CraftingPage.CreateMultipleInputBox
+end
+
 ---------------------------------------------------------------- showing it
 
 local function HideProfessionTip()
@@ -152,6 +176,10 @@ local function ShowProfessionTip(button)
         GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
         GameTooltip:SetSpellBookItem(ProfessionsBook_GetSpellBookItemSlot(button), PLAYER_SPELLS)
         GameTooltip:Show()
+    elseif IsNumberBox(button) then
+        GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
+        GameTooltip:SetText("Up and Down change how many to make")
+        GameTooltip:Show()
     end
 end
 
@@ -169,6 +197,8 @@ local function RefreshProfession()
             button = tabs[TabIndex(tabs)]
         elseif OnOverview() then
             button = SelectedCard(Cards())
+        elseif SelectedControl() then
+            button = SelectedControl()
         else
             local lines = Lines()
             local node = lines[LineIndex(lines)]
@@ -179,8 +209,15 @@ local function RefreshProfession()
         HideProfessionMarker()
         return nil
     end
-    marker:PutOn(button)
-    if not inTabs and not OnOverview() then
+    if inTabs then
+        -- the window covers the tab's left edge, and its right edge is empty
+        marker:PutOn(button, 3, -3.5)
+    elseif IsNumberBox(button) then
+        marker:PutOn(button, -5)   -- its border sticks out on the left
+    else
+        marker:PutOn(button)
+    end
+    if not inTabs and not OnOverview() and not SelectedControl() then
         -- the list cuts off what sticks out, and hands its buttons to other lines
         marker:SetParent(RecipeList())
         marker:SetFrameLevel(button:GetFrameLevel() + 10)
@@ -195,23 +232,33 @@ end
 
 -- another page opened: start on it, or in the tabs when it is empty
 local function ProfessionPageChanged()
-    selTab, selCard, selHeader = nil, nil, nil
+    selTab, selCard, selHeader, selControl = nil, nil, nil, nil
     inTabs = #(OnOverview() and Cards() or Lines()) == 0
     HideProfessionTip()
 end
 
 local function ForgetProfession()
     active = false
-    selTab, selCard, selHeader = nil, nil, nil
+    selTab, selCard, selHeader, selControl = nil, nil, nil, nil
     HideProfessionMarker()
 end
 
 ---------------------------------------------------------------- the keys
 
+-- from the tabs to the list or the skill buttons, unless there are none
+local function LeaveTabs()
+    inTabs = #(OnOverview() and Cards() or Lines()) == 0
+end
+
 local function MoveInTabs(dir)
     local tabs = Tabs()
     if dir == "LEFT" then
-        inTabs = #(OnOverview() and Cards() or Lines()) == 0
+        local controls = Controls()
+        if #controls > 0 then
+            inTabs, selControl = false, controls[#controls]
+        else
+            LeaveTabs()
+        end
     elseif dir ~= "RIGHT" then
         local i = TabIndex(tabs) + (dir == "UP" and -1 or 1)
         selTab = tabs[math.max(1, math.min(i, #tabs))]
@@ -219,7 +266,7 @@ local function MoveInTabs(dir)
 end
 
 local function GoToTabs()
-    inTabs, selTab = true, nil
+    inTabs, selTab, selControl = true, nil, nil
 end
 
 local function MoveOnOverview(dir)
@@ -233,15 +280,54 @@ local function MoveOnOverview(dir)
     end
 end
 
+-- from the list to the create buttons
+local function GoToControls()
+    selControl = Controls()[1]
+end
+
+local function GoToRecipes()
+    local lines = Lines()
+    if #lines == 0 then return end
+    selControl = nil
+    SelectLine(lines[LineIndex(lines)])   -- it may have been scrolled away
+end
+
+-- Left and right go along the create buttons, up goes back to the list. In the
+-- number box up and down change the number.
+local function MoveInControls(dir)
+    local control = SelectedControl()
+    if dir == "LEFT" or dir == "RIGHT" then
+        local controls = Controls()
+        local i = tIndexOf(controls, control) + (dir == "LEFT" and -1 or 1)
+        if i < 1 then
+            GoToRecipes()
+        elseif i > #controls then
+            GoToTabs()
+        else
+            selControl = controls[i]
+        end
+    elseif IsNumberBox(control) then
+        if not control:IsEnabled() then return end
+        if dir == "UP" then control:Increment() else control:Decrement() end
+    elseif dir == "UP" then
+        GoToRecipes()
+    end
+end
+
 local function MoveInRecipes(dir)
     if dir == "RIGHT" then
-        GoToTabs()
+        GoToControls()
+        if not selControl then GoToTabs() end
     elseif dir ~= "LEFT" then
         local lines = Lines()
         if #lines == 0 then return end
         local i = LineIndex(lines)
         -- one scrolled out of sight is only shown first
         if LineInView(lines[i]) then
+            if dir == "DOWN" and i == #lines then
+                GoToControls()
+                return
+            end
             i = math.max(1, math.min(i + (dir == "UP" and -1 or 1), #lines))
         end
         SelectLine(lines[i])
@@ -249,7 +335,8 @@ local function MoveInRecipes(dir)
 end
 
 -- Arrow key: the first press only shows where you are, the next ones move.
--- Right past the edge of the page goes to the tabs, left comes back.
+-- Right past the edge of the page goes to the tabs, left comes back. On a
+-- profession's page the create buttons are in between.
 local function MoveInProfessions(dir)
     if not active then
         active = true
@@ -260,7 +347,10 @@ local function MoveInProfessions(dir)
         MoveInTabs(dir)
     elseif OnOverview() then
         MoveOnOverview(dir)
+    elseif SelectedControl() then
+        MoveInControls(dir)
     else
+        selControl = nil
         MoveInRecipes(dir)
     end
     ShowProfession()
@@ -286,7 +376,7 @@ local function PressTab()
     local tabs = Tabs()
     local tab = tabs[TabIndex(tabs)]
     if IsOpenTab(tab) then
-        MoveInTabs("LEFT")
+        LeaveTabs()
         ShowProfession()
         return nil
     elseif tab == ProfessionsFrame.ProfessionsOverviewTab then
@@ -297,6 +387,12 @@ local function PressTab()
         if card:GetID() == 1 and card:GetParent().skillLine == tab.skillLine then button = card end
     end
     return UseSkill(tab.spellOffsetIndex + 1, tab.skillLine, button)
+end
+
+local function PressCreate(button)
+    if button:IsEnabled() then return "click", button end
+    Warn(button.tooltipText or "You can't make this right now.")
+    return nil
 end
 
 local function PressRecipe()
@@ -317,12 +413,9 @@ local function PressRecipe()
     if not create:IsShown() then
         Warn(node:GetData().recipeInfo.learned and "You can't make this here."
             or "You haven't learned this yet.")
-    elseif not create:IsEnabled() then
-        Warn(create.tooltipText or "You can't make this right now.")
-    else
-        return "click", create
+        return nil
     end
-    return nil
+    return PressCreate(create)
 end
 
 -- Enter: what the secure button has to do, as its type of action and what to
@@ -330,7 +423,12 @@ end
 local function PressInProfessions()
     if not active then return nil end
     if inTabs then return PressTab() end
-    if not OnOverview() then return PressRecipe() end
+    if not OnOverview() then
+        local control = SelectedControl()
+        if not control then return PressRecipe() end
+        -- the number box makes as many as it says, like the button beside it
+        return PressCreate(IsNumberBox(control) and ProfessionsFrame.CraftingPage.CreateButton or control)
+    end
     local card = SelectedCard(Cards())
     if not card then return nil end
     return UseSkill(ProfessionsBook_GetSpellBookItemSlot(card), card:GetParent().skillLine, card)

@@ -1,8 +1,9 @@
 -- Takes the arrow keys while a bag is open, and Enter (alone, with
--- Shift or with Alt) and Delete once a slot
+-- Shift, Alt or Ctrl) and Delete once a slot
 -- is selected (until then Enter still opens chat). Gives them back when the bags close,
 -- in combat, and while a quest window, an NPC's lines, a trainer, a vendor's
--- items or the professions window need the same keys.
+-- items, the auction house, the mailbox, the professions window or the world
+-- map need the same keys.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton      = ns.KeyButton
@@ -20,6 +21,8 @@ local inCombat = InCombatLockdown()
 
 -- Enter is a right click on the selected slot: use, equip, open. At a vendor a
 -- right click would sell, which is Shift+Enter's job, so there it does nothing.
+-- At the auction house it puts the item up for sale, and into the letter you are
+-- writing at a mailbox.
 -- Addon code may not use items, so the game's own secure button does the click.
 local USE = "KeyNavButtonUseItem"
 local use = CreateFrame("Button", USE, nil, "SecureActionButtonTemplate")
@@ -34,27 +37,56 @@ use:SetScript("PreClick", function(self)
         Warn("Shift+Enter sells. Close the vendor to use items.")
         button = nil
     end
+    if button and ns.AuctionOpen() then
+        ns.SellAtAuction(button)
+        button = nil
+    end
+    if button and ns.SendPageOpen() then
+        ns.AttachToMail(button)
+        button = nil
+    end
     self:SetAttribute("clickbutton", button)
 end)
 
--- Shift+Enter, Alt+Enter or Delete sells at a vendor and offers to destroy
--- anywhere else. Left Alt+Enter may never reach addons (it is also the window
--- mode shortcut), hence the other keys.
+-- Shift+Enter, Alt+Enter or Delete sells at a vendor or the auction house and
+-- offers to destroy anywhere else. Left Alt+Enter may never reach addons (it is
+-- also the window mode shortcut), hence the other keys.
 local DROP = KeyButton("KeyNavButtonDropItem", ns.SellOrDestroy)
+
+-- Ctrl+Enter disenchants. Casting is also left to the game's own secure button:
+-- it casts the spell and then, only if that waits for an item, gives it this one.
+local DISENCHANT = "KeyNavButtonDisenchantItem"
+local disenchant = CreateFrame("Button", DISENCHANT, nil, "SecureActionButtonTemplate")
+disenchant:RegisterForClicks("AnyDown")
+disenchant:SetAttribute("useOnKeyDown", true)
+disenchant:SetScript("PreClick", function(self)
+    if InCombatLockdown() then return end
+    local spell, bag, slot = ns.ItemToDisenchant()
+    self:SetAttribute("type", spell and "spell" or nil)
+    self:SetAttribute("spell", spell)
+    self:SetAttribute("target-bag", bag)
+    self:SetAttribute("target-slot", slot)
+end)
+disenchant:SetScript("PostClick", function(self)
+    if self:GetAttribute("type") and SpellIsTargeting() then
+        Warn("Disenchant is still on your cursor. Escape puts it away.")
+    end
+end)
 
 local ARROWS = {}
 
 -- gives the keys out again from scratch, for whatever is open now
 local function UpdateKeys()
     if InCombatLockdown() then return end
-    ns.UpdateProfessionKeys()   -- they stand back for the same windows
+    ns.UpdateMapKeys()          -- these two stand back for the same windows
+    ns.UpdateProfessionKeys()
     ClearOverrideBindings(owner)
     if not AnyBagOpen() then
         ClearSelection()
         return
     end
     if inCombat or ns.questing or ns.talking or ns.training or ns.shopping
-        or ns.crafting then
+        or ns.auctioning or ns.mailing or ns.crafting or ns.mapping then
         HideMarker()
         return
     end
@@ -74,6 +106,8 @@ local function UpdateKeys()
         SetOverrideBindingClick(owner, true, "SHIFT-ENTER", DROP)
         SetOverrideBindingClick(owner, true, "SHIFT-NUMPADENTER", DROP)
         SetOverrideBindingClick(owner, true, "DELETE", DROP)
+        SetOverrideBindingClick(owner, true, "CTRL-ENTER", DISENCHANT)
+        SetOverrideBindingClick(owner, true, "CTRL-NUMPADENTER", DISENCHANT)
     end
 end
 
@@ -81,7 +115,11 @@ for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     ARROWS[dir] = KeyButton("KeyNavButtonBag" .. dir, function()
         local moved = MoveSelection(dir)
         UpdateKeys()   -- the first press also takes Enter
-        if not moved and dir == "LEFT" then ns.GoToShop() end
+        if not moved and dir == "LEFT" then
+            ns.GoToShop()
+            ns.GoToAuction()
+            ns.GoToMail()
+        end
     end)
 end
 

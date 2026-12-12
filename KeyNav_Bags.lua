@@ -100,7 +100,9 @@ local function NewMarker()
     ring:SetVertexColor(0.2, 0.9, 1)
     ring:SetAllPoints()
 
-    function marker:PutOn(button)
+    -- left and right move those sides of the frame to the right, for a button
+    -- that looks narrower or wider than it is
+    function marker:PutOn(button, left, right)
         -- on a wide button only the middle stretches, not the corners
         if button:GetWidth() > 1.5 * button:GetHeight() then
             ring:SetTextureSliceMargins(10, 10, 10, 10)
@@ -110,8 +112,8 @@ local function NewMarker()
         self:SetParent(button)
         self:SetFrameLevel(button:GetFrameLevel() + 10)
         self:ClearAllPoints()
-        self:SetPoint("TOPLEFT", button, -2, 2)
-        self:SetPoint("BOTTOMRIGHT", button, 2, -2)
+        self:SetPoint("TOPLEFT", button, -2 + (left or 0), 2)
+        self:SetPoint("BOTTOMRIGHT", button, 2 + (right or 0), -2)
         self:Show()
     end
     return marker
