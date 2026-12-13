@@ -196,3 +196,4 @@ ns.MapSelected      = MapSelected
 ns.RefreshMapMarker = RefreshMapMarker
 ns.HideMapMarker    = HideMapMarker
 ns.ForgetMap        = ForgetMap
+ns.NextPin          = NextPin
