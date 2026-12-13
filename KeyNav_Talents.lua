@@ -220,15 +220,18 @@ local function GoAbove()
     end
 end
 
+-- These two return false when there is nothing further that way.
 local function MoveInControls(control, dir)
     local above = Above()
     local isAbove = tContains(above, control)
     if dir == "LEFT" or dir == "RIGHT" then
         local list = isAbove and above or Below()
         selControl = list[tIndexOf(list, control) + (dir == "LEFT" and -1 or 1)] or control
+        return selControl ~= control
     elseif dir == (isAbove and "DOWN" or "UP") then
         selControl = nil
     end
+    return true
 end
 
 -- Left and right go along the row, also into the next tree. Up and down stay in
@@ -237,7 +240,7 @@ local function MoveInTrees(dir)
     local now = SelectedTalent()
     if not now then
         GoAbove()
-        return
+        return selControl ~= nil
     end
     local list = Talents()
     if dir == "UP" or dir == "DOWN" then
@@ -249,25 +252,29 @@ local function MoveInTrees(dir)
     end
     local to = NextButton(list, now, dir)
     selNode = to:GetNodeID()
-    if to ~= now then return end
+    if to ~= now then return true end
     if dir == "UP" then
         GoAbove()
     elseif dir == "DOWN" then
         selControl = Below()[1]
     end
+    return selControl ~= nil
 end
 
 -- Arrow key: the first press only shows where you are, the next ones move.
+-- False when there is nothing further that way.
 local function MoveInTalents(dir)
-    if not TalentsOpen() then return end
+    if not TalentsOpen() then return false end
+    local moved = true
     if not active then
         active = true
     elseif SelectedControl() then
-        MoveInControls(selControl, dir)
+        moved = MoveInControls(selControl, dir)
     else
-        MoveInTrees(dir)
+        moved = MoveInTrees(dir)
     end
     RefreshTalents(true)
+    return moved
 end
 
 -- Why nothing can be changed here at all, or nil.

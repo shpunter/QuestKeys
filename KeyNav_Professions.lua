@@ -250,6 +250,7 @@ local function LeaveTabs()
     inTabs = #(OnOverview() and Cards() or Lines()) == 0
 end
 
+-- These four return false when there is nothing further that way.
 local function MoveInTabs(dir)
     local tabs = Tabs()
     if dir == "LEFT" then
@@ -259,10 +260,13 @@ local function MoveInTabs(dir)
         else
             LeaveTabs()
         end
-    elseif dir ~= "RIGHT" then
-        local i = TabIndex(tabs) + (dir == "UP" and -1 or 1)
-        selTab = tabs[math.max(1, math.min(i, #tabs))]
+        return not inTabs
+    elseif dir == "RIGHT" then
+        return false
     end
+    local i = TabIndex(tabs) + (dir == "UP" and -1 or 1)
+    selTab = tabs[math.max(1, math.min(i, #tabs))]
+    return true
 end
 
 local function GoToTabs()
@@ -275,9 +279,10 @@ local function MoveOnOverview(dir)
     local button = now and NextButton(cards, now, dir)
     if dir == "RIGHT" and button == now then
         GoToTabs()
-    else
-        selCard = button
+        return true
     end
+    selCard = button
+    return button ~= now
 end
 
 -- from the list to the create buttons
@@ -307,53 +312,60 @@ local function MoveInControls(dir)
             selControl = controls[i]
         end
     elseif IsNumberBox(control) then
-        if not control:IsEnabled() then return end
+        if not control:IsEnabled() then return true end
         if dir == "UP" then control:Increment() else control:Decrement() end
     elseif dir == "UP" then
         GoToRecipes()
     end
+    return true
 end
 
 local function MoveInRecipes(dir)
     if dir == "RIGHT" then
         GoToControls()
         if not selControl then GoToTabs() end
-    elseif dir ~= "LEFT" then
+    elseif dir == "LEFT" then
+        return false
+    else
         local lines = Lines()
-        if #lines == 0 then return end
+        if #lines == 0 then return true end
         local i = LineIndex(lines)
         -- one scrolled out of sight is only shown first
         if LineInView(lines[i]) then
             if dir == "DOWN" and i == #lines then
                 GoToControls()
-                return
+                return true
             end
             i = math.max(1, math.min(i + (dir == "UP" and -1 or 1), #lines))
         end
         SelectLine(lines[i])
     end
+    return true
 end
 
 -- Arrow key: the first press only shows where you are, the next ones move.
 -- Right past the edge of the page goes to the tabs, left comes back. On a
--- profession's page the create buttons are in between.
+-- profession's page the create buttons are in between. False when there is
+-- nothing further that way.
 local function MoveInProfessions(dir)
+    local moved = true
     if not active then
         active = true
         ProfessionPageChanged()
         local lines = not OnOverview() and Lines() or {}
         if #lines > 0 then SelectLine(lines[LineIndex(lines)]) end
     elseif inTabs then
-        MoveInTabs(dir)
+        moved = MoveInTabs(dir)
     elseif OnOverview() then
-        MoveOnOverview(dir)
+        moved = MoveOnOverview(dir)
     elseif SelectedControl() then
-        MoveInControls(dir)
+        moved = MoveInControls(dir)
     else
         selControl = nil
-        MoveInRecipes(dir)
+        moved = MoveInRecipes(dir)
     end
     ShowProfession()
+    return moved
 end
 
 -- What the game's secure button must do to use a skill: cast its spell, or
@@ -443,6 +455,7 @@ end
 ns.ProfessionActive      = function() return active end
 ns.ProfessionPageChanged = ProfessionPageChanged
 ns.RefreshProfession     = RefreshProfession
+ns.ShowProfession        = ShowProfession
 ns.HideProfessionMarker  = HideProfessionMarker
 ns.ForgetProfession      = ForgetProfession
 ns.MoveInProfessions     = MoveInProfessions

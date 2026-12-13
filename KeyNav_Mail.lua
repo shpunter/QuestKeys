@@ -380,7 +380,7 @@ for target, box in pairs(boxes) do
         if not MailOpen() then return end
         reading, selected = false, target
         -- you clicked in it, or the game did this after sending
-        if not ns.mailing and not InCombatLockdown() then ns.GoToMail() end
+        if not ns.mailing and not InCombatLockdown() then ns.GoToWindow("mail") end
     end)
     box:HookScript("OnArrowPressed", function(_, key)
         if not ns.mailing or (key ~= "UP" and key ~= "DOWN") or not MayLeave(box, key) then return end
