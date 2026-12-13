@@ -1,6 +1,6 @@
 ## Interface: 16001
 ## Title: KeyNav
-## Notes: Arrow keys and Enter accept and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house, read and send mail, put items in the bank and take them out, open professions and craft, pick quests on the world map to track, choose and apply talents, find groups and players, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
+## Notes: Arrow keys and Enter accept and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house, read and send mail, put items in the bank and take them out, open professions and craft, pick quests on the world map to track, choose and apply talents, find groups and players, answer group invitations, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
 ## Version: 1.26
 KeyNav_KeyButton.lua
 KeyNav_Rewards.lua
@@ -27,6 +27,8 @@ KeyNav_Talents.lua
 KeyNav_TalentKeys.lua
 KeyNav_Groups.lua
 KeyNav_GroupKeys.lua
+KeyNav_Finder.lua
+KeyNav_FinderKeys.lua
 KeyNav_Character.lua
 KeyNav_CharacterKeys.lua
 KeyNav_Bank.lua

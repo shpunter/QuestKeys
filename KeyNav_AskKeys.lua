@@ -3,7 +3,8 @@
 -- professions", "... has challenged you to a duel", "Release Spirit", the
 -- spirit healer's offer to resurrect you, "Resurrect now?" at your corpse,
 -- "Equipping this item will bind it to you", "Do you want to replace" one
--- enchantment with another, "Enchanting this item will bind it", and those of the
+-- enchantment with another, "Enchanting this item will bind it", "Do you really
+-- want to reset all of your instances?", and those of the
 -- auction house, the mailbox, the bank and the equipment sets: left and right choose a
 -- button, Enter presses the chosen one, Escape closes the question where the game
 -- allows it.
@@ -18,8 +19,13 @@
 -- letter, deleting one that isn't empty and sending an item you could still return
 -- to its vendor start on No as well, and so do deleting an equipment set and
 -- replacing one by a new one of the same name. Buying a bag slot at the bank starts
--- on No too, because you can't sell it again. The others start on Yes, also bidding
+-- on No too, because you can't sell it again, and so does resetting your instances,
+-- because what you did in them is lost. The others start on Yes, also bidding
 -- and buying out: those take two presses of Enter before the question comes.
+-- An invitation to a group can also pop up just as you press Enter. A plain one
+-- starts on nothing, like Release Spirit. One that asks for your role has a window of
+-- its own: it starts on a role, Enter ticks it, down goes to Accept and Decline and
+-- up goes back to the roles.
 -- When the only button is already chosen, left and right stay with the game, so
 -- you can still turn with them while "Resurrect now?" is open.
 -- While a question is open the bag, quest, talk, trainer, vendor, auction, mail
@@ -36,6 +42,8 @@ local UpdateMerchantKeys = ns.UpdateMerchantKeys
 local UpdateAuctionKeys  = ns.UpdateAuctionKeys
 local UpdateMailKeys     = ns.UpdateMailKeys
 
+local Warn               = ns.Warn
+
 local YES_BUTTON, NO_BUTTON = 1, 2
 local NOTHING = 0       -- no button is chosen yet
 local MAX_BUTTONS = 4   -- the most this window can have; unused ones are hidden
@@ -48,6 +56,33 @@ local choice = NO_BUTTON
 -- the older ones wait here and get them back when it closes.
 local waiting = {}
 
+-- The invitation that asks for your role, and what can be chosen in it: a row of
+-- roles and below that a row of two buttons.
+local invite = LFGInvitePopup
+local INVITE_BUTTONS = {
+    LFGInvitePopupRoleButtonTank, LFGInvitePopupRoleButtonHealer, LFGInvitePopupRoleButtonDPS,
+    LFGInvitePopupAcceptButton, LFGInvitePopupDeclineButton,
+}
+local ROLES, ACCEPT, DECLINE = 3, 4, 5
+local marker = ns.NewMarker()   -- the roles have no mouse-over look
+
+-- whether a role is needed and your class can take it
+local function CanTake(role)
+    return INVITE_BUTTONS[role].checkButton:IsEnabled()
+end
+
+-- the role that is ticked, or else the first you can take; nil when there is none
+local function FirstRole()
+    local first
+    for role = 1, ROLES do
+        if CanTake(role) then
+            if INVITE_BUTTONS[role].checkButton:GetChecked() then return role end
+            first = first or role
+        end
+    end
+    return first
+end
+
 -- The chosen button gets the game's own mouse-over look. The game reuses these
 -- buttons for its other questions, so the look must always be taken off again.
 local lit
@@ -55,11 +90,16 @@ local lit
 local function Unlight()
     if lit then lit:UnlockHighlight() end
     lit = nil
+    marker:Hide()
 end
 
 local function LightChoice()
     Unlight()
     if choice == NOTHING then return end
+    if dialog == invite then
+        marker:PutOn(INVITE_BUTTONS[choice])
+        return
+    end
     lit = dialog:GetButton(choice)
     lit:LockHighlight()
 end
@@ -76,6 +116,40 @@ local function ChooseShown(from, to, step)
             return
         end
     end
+end
+
+-- Moves in the invitation; stays put at the edges. Accept can be chosen before a role
+-- is ticked, so that down never leads to Decline instead.
+local function MoveInInvite(dir)
+    if dir == "DOWN" then
+        if choice <= ROLES then choice = ACCEPT end
+    elseif dir == "UP" then
+        if choice > ROLES then choice = FirstRole() or choice end
+    elseif choice > ROLES then
+        choice = dir == "LEFT" and ACCEPT or DECLINE
+    else
+        local step = dir == "LEFT" and -1 or 1
+        local to = choice + step
+        while to >= 1 and to <= ROLES and not CanTake(to) do to = to + step end
+        if to >= 1 and to <= ROLES then choice = to end
+    end
+    LightChoice()
+end
+
+local INVITE_ARROWS = {}
+for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
+    INVITE_ARROWS[dir] = KeyButton("KeyNavButtonInvite" .. dir, function()
+        if dialog == invite then MoveInInvite(dir) end
+    end)
+end
+
+-- what Enter has to click in the invitation, or nil
+local function InviteButton()
+    if choice == ACCEPT and not INVITE_BUTTONS[ACCEPT]:IsEnabled() then
+        Warn(FirstRole() and "Choose a role first." or "They don't need a role you can take.")
+        return nil
+    end
+    return INVITE_BUTTONS[choice]
 end
 
 -- with nothing chosen yet, left takes the leftmost button and right the rightmost
@@ -99,8 +173,8 @@ local PRESS = KeyButton("KeyNavButtonAskPress", function()
     if dialog and choice ~= NOTHING then dialog:GetButton(choice):Click() end
 end)
 
--- Equipping, using or enchanting an item and buying bank slots may be refused to
--- addon code, so for the questions about that the game's own secure button presses the chosen button.
+-- Equipping, using or enchanting an item, buying bank slots and joining with a role may
+-- be refused to addon code, so for the questions about that the game's own secure button presses the chosen button.
 local SECURE_PRESS = "KeyNavButtonAskSecurePress"
 local securePress = CreateFrame("Button", SECURE_PRESS, nil, "SecureActionButtonTemplate")
 securePress:RegisterForClicks("AnyDown")
@@ -108,7 +182,12 @@ securePress:SetAttribute("useOnKeyDown", true)
 securePress:SetAttribute("type", "click")
 securePress:SetScript("PreClick", function(self)
     if InCombatLockdown() then return end
-    local button = dialog and choice ~= NOTHING and dialog:GetButton(choice) or nil
+    local button
+    if dialog == invite then
+        button = InviteButton()
+    elseif dialog and choice ~= NOTHING then
+        button = dialog:GetButton(choice)
+    end
     self:SetAttribute("clickbutton", button)
 end)
 
@@ -140,6 +219,15 @@ function UpdateAskKeys()
     ClearOverrideBindings(owner)
     if not dialog or inCombat or ns.inMenu then
         Unlight()   -- in combat the question is for the mouse
+        return
+    end
+    if dialog == invite then
+        for key, button in pairs(INVITE_ARROWS) do
+            SetOverrideBindingClick(owner, true, key, button)
+        end
+        SetOverrideBindingClick(owner, true, "ENTER", SECURE_PRESS)
+        SetOverrideBindingClick(owner, true, "NUMPADENTER", SECURE_PRESS)
+        LightChoice()
         return
     end
     if HasOtherButton() then
@@ -206,7 +294,14 @@ local function FirstChoice(which, data)
     if which == "CONFIRM_PROFESSION" then return YES_BUTTON end   -- a trainer's new profession
     if ONLY_SECURE[which] then return NO_BUTTON end   -- binds it, replaces its enchantment or costs money
     if which == "DUEL_REQUESTED" then return NO_BUTTON end
+    if which == "CONFIRM_RESET_INSTANCES" then return NO_BUTTON end   -- from your portrait's menu
     if which == "DEATH" then return NOTHING end   -- Release Spirit
+    if which == "PARTY_INVITE" then return NOTHING end   -- an invitation without roles
+    -- your group is full, or was listed too long, and left the list; only have Okay
+    if which == "LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS"
+        or which == "LFG_LIST_ENTRY_EXPIRED_TIMEOUT" then
+        return YES_BUTTON
+    end
     if which == "RECOVER_CORPSE" then return YES_BUTTON end   -- at your corpse; only has Accept
     -- The spirit healer: the game has one question for low levels, who pay
     -- nothing, and others that warn of sickness or damaged items.
@@ -247,6 +342,13 @@ hooksecurefunc("StaticPopup_Show", function(which, _, _, data)
     end
     Asked(shown, firstChoice)
 end)
+
+-- The game fills the invitation after showing it. Not all roles may be needed, and
+-- when only one is left it is ticked already.
+hooksecurefunc("LFGInvitePopup_Update", function()
+    if invite:IsShown() then Asked(invite, FirstRole() or ACCEPT) end
+end)
+invite:HookScript("OnHide", function() Answered(invite) end)
 
 owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")
