@@ -14,6 +14,8 @@ local Warn    = ns.Warn
 
 local PATIENCE = 3   -- seconds an empty list stays selected while its lines may come
 
+local NO_ANSWER = 6  -- seconds until a search without an answer is given up
+
 local marker = ns.NewMarker()
 local active = false   -- whether an arrow key was pressed since the window opened
 local selected         -- control, tab or list, or nil to start afresh on this page
@@ -138,6 +140,77 @@ local function Fold(list, line, button)
     return nil
 end
 
+---------------------------------------------------------------- boss fights
+
+-- During a boss fight or a PvP match the game keeps what it knows about a listing
+-- secret from addons. Lines that were filled while our keys scrolled the results
+-- count as addon data, so the game's own code would raise an error on them, even
+-- with the window closed: every line listens for changes to its listing. So once
+-- our keys were used here, the lines are deaf until the secrecy ends, and the
+-- keys leave the results alone.
+local LINE_EVENT = "LFG_LIST_SEARCH_RESULT_UPDATED"
+local touched = false   -- whether our keys were ever used in this window
+local secrecy = false   -- whether it is on, or about to be
+local deaf = false      -- whether the lines are deaf now
+local missed = false    -- whether the results have to be filled again afterwards
+local resultLines = {}  -- every line the game has made for the results
+
+local function Secret()
+    return secrecy or C_ChatInfo.InChatMessagingLockdown()
+end
+
+local function Deafen(line)
+    line:UnregisterEvent(LINE_EVENT)
+    line:EnableMouse(false)   -- its tooltip and a click on it need the secrets too
+end
+
+local function DeafenLines()
+    if deaf or not touched or not Secret() then return end
+    deaf = true
+    for line in pairs(resultLines) do Deafen(line) end
+end
+
+-- our keys are about to change something in this window
+local function Touch()
+    touched = true
+    DeafenLines()
+end
+
+-- the secrecy is over: the lines listen again and show what they missed
+local function WakeLines()
+    if not deaf or Secret() then return end
+    deaf = false
+    for line in pairs(resultLines) do
+        line:RegisterEvent(LINE_EVENT)
+        line:EnableMouse(true)
+    end
+    if missed then
+        missed = false
+        browse:UpdateResultList()
+        return
+    end
+    browse:ValidateSelection()
+    results:ForEachFrame(function(line)
+        if resultLines[line] then LFGBrowseSearchEntry_Update(line) end
+    end)
+end
+
+-- comes just before the secrecy starts and after it ends
+local function SecrecyChanged(_, _, kind, state)
+    if kind ~= Enum.AddOnRestrictionType.Chat then return end
+    secrecy = state ~= Enum.AddOnRestrictionState.Inactive
+    if secrecy then
+        DeafenLines()
+    else
+        C_Timer.After(0, WakeLines)
+    end
+end
+
+local function LineFilled(line)
+    resultLines[line] = true
+    if deaf then Deafen(line) end
+end
+
 ---------------------------------------------------------------- what there is
 
 local function Tabs()
@@ -177,7 +250,8 @@ local function Targets()
     local friendly = listing.NewPlayerFriendlyButton
     if friendly:IsVisible() and friendly.CheckButton:IsEnabled() then list[#list + 1] = friendly end
     for widget in pairs(isList) do
-        if widget:IsVisible() and (#Lines(widget) > 0 or StillComing(widget)) then
+        if widget:IsVisible() and not (widget == results and Secret())
+            and (#Lines(widget) > 0 or StillComing(widget)) then
             list[#list + 1] = widget
         end
     end
@@ -389,6 +463,7 @@ end
 local function MoveInGroups(dir)
     goOn = nil
     if not GroupsOpen() then return nil end
+    Touch()
     if not active then
         active = true
         return nil
@@ -438,6 +513,84 @@ local function MoveInGroups(dir)
         Leave(dir)
     end
     return nil
+end
+
+---------------------------------------------------------------- searching
+
+-- Once you are listed the game searches for the same activities by itself. That
+-- is not during a key press, and what was chosen with our keys counts as addon
+-- data by then, so the game may refuse its own search without noticing: the page
+-- would say "Searching..." forever and Refresh would stay greyed out. So the
+-- search is sent here, while Enter is still being handled.
+local ahead        -- our search: "sent", "found" or "failed"; nil when it is dealt with
+local giveUp       -- timer, while a search has no answer
+
+local function StopWaiting()
+    if giveUp then giveUp:Cancel() end
+    giveUp = nil
+end
+
+-- ends "Searching..." with what is known now
+local function EndSearch(failed)
+    StopWaiting()
+    Touch()
+    browse.searching, browse.searchFailed = false, failed
+    if Secret() then   -- the list can't be filled now
+        missed = true
+        browse.SearchingSpinner:Hide()
+        browse.RefreshButton:Enable()
+        return
+    end
+    browse:UpdateResultList()
+end
+
+local function AwaitAnswer()
+    StopWaiting()
+    giveUp = C_Timer.NewTimer(NO_ANSWER, function()
+        giveUp, ahead = nil, nil
+        if not browse.searching then return end
+        EndSearch(true)
+        if not browse:IsVisible() then return end
+        selected = browse.RefreshButton
+        Warn("The search got no answer. Refresh the list.")
+    end)
+end
+
+-- right after List Self was pressed
+local function SearchAhead()
+    local ids = {}
+    for id, chosen in pairs(listing.activities) do
+        if chosen then ids[#ids + 1] = id end
+    end
+    local category = listing:GetCategorySelection()
+    if not category or #ids == 0 then return end   -- you took yourself off the list
+    ahead = "sent"
+    browse.searching, browse.searchFailed = true, false   -- keeps the game from sending another
+    AwaitAnswer()
+    C_LFGList.Search(category, 0, 0, nil, false, nil, ids)
+end
+
+-- the game has tried to search
+local function GameSearched()
+    if not browse.searching then return end
+    if ahead == "found" or ahead == "failed" then
+        -- Ours was answered before you were listed, so nothing more will come.
+        -- The game tries twice in a row: wait until it is done.
+        C_Timer.After(0, function()
+            if not ahead then return end
+            local failed = ahead == "failed"
+            ahead = nil
+            EndSearch(failed)
+        end)
+        return
+    end
+    ahead = nil
+    if not giveUp then AwaitAnswer() end
+end
+
+local function SearchAnswered(_, event)
+    StopWaiting()
+    if ahead then ahead = event == "LFG_LIST_SEARCH_FAILED" and "failed" or "found" end
 end
 
 ---------------------------------------------------------------- pressing
@@ -550,6 +703,7 @@ local function PressInGroups(wantMenu)
         target:SetMenuOpen(true)
         return nil
     end
+    if target == listing.PostButton then goOn = SearchAhead end
     if target == who.WhoSearch then goOn = function() AwaitLines(people) end end
     return target
 end
@@ -647,6 +801,17 @@ local function SetUpGroups()
     Add(browse.OptionsButton, OPTIONS)
     AddEnabled(browse.SendMessageButton)
     AddEnabled(browse.GroupInviteButton)
+
+    hooksecurefunc("LFGBrowseSearchEntry_Init", LineFilled)
+    local secrets = CreateFrame("Frame")
+    secrets:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
+    secrets:SetScript("OnEvent", SecrecyChanged)
+
+    hooksecurefunc("LFGBrowse_DoSearch", GameSearched)
+    local answers = CreateFrame("Frame")
+    answers:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
+    answers:RegisterEvent("LFG_LIST_SEARCH_FAILED")
+    answers:SetScript("OnEvent", SearchAnswered)
 
     -- the who list
     Add(who.EditBox, "Enter: type who to search for")

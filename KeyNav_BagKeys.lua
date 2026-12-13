@@ -88,6 +88,7 @@ local function UpdateKeys()
     ns.UpdateMapKeys()
     ns.UpdateTalentKeys()
     ns.UpdateGroupKeys()
+    ns.UpdateFinderKeys()
     ns.UpdateProfessionKeys()
     ns.UpdateCharacterKeys()
     ClearOverrideBindings(owner)
@@ -129,6 +130,7 @@ for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
 end
 
 ns.AddWindow("bags", {
+    quiet = true,
     isOpen = AnyBagOpen,
     frames = function() return ns.BAG_FRAMES end,
     arrive = ns.ShowSelection,

@@ -1,7 +1,8 @@
 -- Which of the open windows has the keys. The one you opened last does; left and
--- right past a window's edge go to the window beside it. The bags open together
--- with other windows, so they only get the keys when nothing else is open or when
--- you go there. When a window closes, the one that had the keys before is next.
+-- right past a window's edge go to the window beside it. The bags and BossNav's group
+-- finder open together with other windows, so they only get the keys when nothing
+-- else is open or when you go there. When a window closes, the one that had the keys
+-- before is next.
 -- A question, a quest and an NPC's lines come before all of these.
 local ADDON, ns = ...
 
@@ -10,7 +11,8 @@ local names = {}     -- in the order they were added
 local order = {}     -- names of the open ones; the last has the keys
 
 -- "window" has these functions: isOpen; frames, a list of what it consists of on
--- screen; and arrive, which shows the selection when an arrow leads there.
+-- screen; and arrive, which shows the selection when an arrow leads there. With
+-- "quiet" set it doesn't take the keys from other windows when it opens.
 function ns.AddWindow(name, window)
     windows[name] = window
     names[#names + 1] = name
@@ -21,7 +23,7 @@ local function LookAgain()
     for _, name in ipairs(names) do
         local open, place = windows[name].isOpen(), tIndexOf(order, name)
         if open and not place then
-            table.insert(order, name == "bags" and 1 or #order + 1, name)
+            table.insert(order, windows[name].quiet and 1 or #order + 1, name)
         elseif place and not open then
             table.remove(order, place)
         end
