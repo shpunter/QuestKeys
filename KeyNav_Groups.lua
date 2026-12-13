@@ -825,6 +825,11 @@ local function SetUpGroups()
 end
 
 -- shared with the other KeyNav files
+ns.OpenMenu        = OpenMenu
+ns.MenuItems       = MenuItems
+ns.MenuIndex       = MenuIndex
+ns.MoveInMenu      = MoveInMenu
+ns.PressInMenu     = PressInMenu
 ns.GroupsOpen      = GroupsOpen
 ns.GroupsActive    = function() return active end
 ns.SetUpGroups     = SetUpGroups

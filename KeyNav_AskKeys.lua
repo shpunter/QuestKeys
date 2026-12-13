@@ -1,7 +1,8 @@
 -- Keyboard control of these questions: our "Destroy ...?" and the game's "Sell
 -- all junk?", "make this inn your new home?", a trainer's "you may only know two
 -- professions", "... has challenged you to a duel", "Release Spirit", the
--- spirit healer's offer to resurrect you, "Resurrect now?" at your corpse,
+-- spirit healer's offer to resurrect you, another player's offer to do so,
+-- "Resurrect now?" at your corpse,
 -- "Equipping this item will bind it to you", "Do you want to replace" one
 -- enchantment with another, "Enchanting this item will bind it", "Do you really
 -- want to reset all of your instances?", and those of the
@@ -13,7 +14,8 @@
 -- undone either, so that starts on Cancel, and replacing an enchantment loses the
 -- old one, so that starts on No. Release Spirit starts on
 -- nothing, so Enter still opens chat to ask for a resurrection until an arrow
--- key has chosen a button. The spirit healer starts on Yes only when it costs
+-- key has chosen a button, and so does another player's offer to resurrect you,
+-- because you may want to wait until it is safe. The spirit healer starts on Yes only when it costs
 -- nothing. Cancelling an auction loses the deposit, so it starts on No, and so
 -- does the warning about a strange price. At the mailbox, paying for what is in a
 -- letter, deleting one that isn't empty and sending an item you could still return
@@ -30,7 +32,7 @@
 -- you can still turn with them while "Resurrect now?" is open.
 -- While a question is open the bag, quest, talk, trainer, vendor, auction, mail
 -- and bank keys stand back. The question itself stands back while a button is selected
--- in the row that opens the game's windows.
+-- in the row that opens the game's windows, or someone in your party.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton          = ns.KeyButton
@@ -217,7 +219,7 @@ end
 function UpdateAskKeys()
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
-    if not dialog or inCombat or ns.inMenu then
+    if not dialog or inCombat or ns.inMenu or ns.inParty then
         Unlight()   -- in combat the question is for the mouse
         return
     end
@@ -242,9 +244,9 @@ function UpdateAskKeys()
     LightChoice()
 end
 
--- for the other files, a selection in that row counts as a question too
+-- for the other files, a selection in that row or in your party counts as a question too
 local function UpdateAllKeys()
-    ns.asking = dialog ~= nil or ns.inMenu or false
+    ns.asking = dialog ~= nil or ns.inMenu or ns.inParty or false
     UpdateBagKeys()
     UpdateQuestKeys()
     UpdateTalkKeys()
@@ -257,6 +259,7 @@ end
 
 local function Asked(shown, firstChoice)
     ns.LeaveMenu()   -- the newest has the keys
+    ns.LeaveParty()
     Unlight()
     if dialog and dialog ~= shown then
         table.insert(waiting, { dialog = dialog, choice = choice })
@@ -296,6 +299,10 @@ local function FirstChoice(which, data)
     if which == "DUEL_REQUESTED" then return NO_BUTTON end
     if which == "CONFIRM_RESET_INSTANCES" then return NO_BUTTON end   -- from your portrait's menu
     if which == "DEATH" then return NOTHING end   -- Release Spirit
+    -- another player wants to resurrect you
+    if which == "RESURRECT" or which == "RESURRECT_NO_SICKNESS" or which == "RESURRECT_NO_TIMER" then
+        return NOTHING
+    end
     if which == "PARTY_INVITE" then return NOTHING end   -- an invitation without roles
     -- your group is full, or was listed too long, and left the list; only have Okay
     if which == "LFG_LIST_ENTRY_EXPIRED_TOO_MANY_PLAYERS"

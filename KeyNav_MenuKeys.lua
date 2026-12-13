@@ -63,6 +63,7 @@ local function Move(step)
         return
     end
     if not ns.inMenu then
+        ns.LeaveParty()
         ns.inMenu = true
         ns.UpdateAllKeys()
     end
