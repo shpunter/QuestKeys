@@ -2,22 +2,28 @@
 -- all junk?", "make this inn your new home?", a trainer's "you may only know two
 -- professions", "... has challenged you to a duel", "Release Spirit", the
 -- spirit healer's offer to resurrect you, "Resurrect now?" at your corpse,
--- "Equipping this item will bind it to you", and those of the auction house and the mailbox: left and right choose a button, Enter presses the chosen one, Escape
--- closes the question where the game allows it.
+-- "Equipping this item will bind it to you", "Do you want to replace" one
+-- enchantment with another, "Enchanting this item will bind it", and those of the
+-- auction house, the mailbox, the bank and the equipment sets: left and right choose a
+-- button, Enter presses the chosen one, Escape closes the question where the game
+-- allows it.
 -- Destroying starts on No, because it cannot be undone, and so does a duel,
 -- because it can pop up just as you press Enter. Binding an item to you cannot be
--- undone either, so that starts on Cancel. Release Spirit starts on
+-- undone either, so that starts on Cancel, and replacing an enchantment loses the
+-- old one, so that starts on No. Release Spirit starts on
 -- nothing, so Enter still opens chat to ask for a resurrection until an arrow
 -- key has chosen a button. The spirit healer starts on Yes only when it costs
 -- nothing. Cancelling an auction loses the deposit, so it starts on No, and so
 -- does the warning about a strange price. At the mailbox, paying for what is in a
 -- letter, deleting one that isn't empty and sending an item you could still return
--- to its vendor start on No as well. The others start on Yes, also bidding
+-- to its vendor start on No as well, and so do deleting an equipment set and
+-- replacing one by a new one of the same name. Buying a bag slot at the bank starts
+-- on No too, because you can't sell it again. The others start on Yes, also bidding
 -- and buying out: those take two presses of Enter before the question comes.
 -- When the only button is already chosen, left and right stay with the game, so
 -- you can still turn with them while "Resurrect now?" is open.
--- While a question is open the bag, quest, talk, trainer, vendor, auction and
--- mail keys stand back. The question itself stands back while a button is selected
+-- While a question is open the bag, quest, talk, trainer, vendor, auction, mail
+-- and bank keys stand back. The question itself stands back while a button is selected
 -- in the row that opens the game's windows.
 local ADDON, ns = ...
 -- from the files loaded before this one
@@ -93,8 +99,8 @@ local PRESS = KeyButton("KeyNavButtonAskPress", function()
     if dialog and choice ~= NOTHING then dialog:GetButton(choice):Click() end
 end)
 
--- Equipping or using an item may be refused to addon code, so for the questions
--- about binding one the game's own secure button presses the chosen button.
+-- Equipping, using or enchanting an item and buying bank slots may be refused to
+-- addon code, so for the questions about that the game's own secure button presses the chosen button.
 local SECURE_PRESS = "KeyNavButtonAskSecurePress"
 local securePress = CreateFrame("Button", SECURE_PRESS, nil, "SecureActionButtonTemplate")
 securePress:RegisterForClicks("AnyDown")
@@ -106,11 +112,18 @@ securePress:SetScript("PreClick", function(self)
     self:SetAttribute("clickbutton", button)
 end)
 
-local BINDS_ITEM = {
-    EQUIP_BIND            = true,
-    EQUIP_BIND_REFUNDABLE = true,   -- could still be returned to its vendor
-    EQUIP_BIND_TRADEABLE  = true,   -- could still be traded to your group
-    USE_BIND              = true,
+-- None of these can be undone, so they all start on No or Cancel.
+local ONLY_SECURE = {
+    EQUIP_BIND                 = true,
+    EQUIP_BIND_REFUNDABLE      = true,   -- could still be returned to its vendor
+    EQUIP_BIND_TRADEABLE       = true,   -- could still be traded to your group
+    USE_BIND                   = true,
+    BIND_ENCHANT               = true,
+    REPLACE_ENCHANT            = true,   -- also poisons, sharpening stones and the like
+    REPLACE_TRADESKILL_ENCHANT = true,   -- from the professions window
+    TRADE_REPLACE_ENCHANT      = true,   -- on an item someone trades with you
+    CONFIRM_BUY_BANK_TAB       = true,   -- a bag slot at the bank
+    ACCOUNT_BANK_DEPOSIT_NO_REFUND_CONFIRM = true,   -- could still be returned to its vendor
 }
 
 -- whether left or right could choose a button other than the present one
@@ -134,7 +147,7 @@ function UpdateAskKeys()
         SetOverrideBindingClick(owner, true, "RIGHT", RIGHT)
     end
     if choice ~= NOTHING then
-        local press = BINDS_ITEM[dialog.which] and SECURE_PRESS or PRESS
+        local press = ONLY_SECURE[dialog.which] and SECURE_PRESS or PRESS
         SetOverrideBindingClick(owner, true, "ENTER", press)
         SetOverrideBindingClick(owner, true, "NUMPADENTER", press)
     end
@@ -191,7 +204,7 @@ question.OnHide = Answered
 local function FirstChoice(which, data)
     if which == "CONFIRM_BINDER" then return YES_BUTTON end   -- an innkeeper's new home
     if which == "CONFIRM_PROFESSION" then return YES_BUTTON end   -- a trainer's new profession
-    if BINDS_ITEM[which] then return NO_BUTTON end   -- equipping or using binds it to you
+    if ONLY_SECURE[which] then return NO_BUTTON end   -- binds it, replaces its enchantment or costs money
     if which == "DUEL_REQUESTED" then return NO_BUTTON end
     if which == "DEATH" then return NOTHING end   -- Release Spirit
     if which == "RECOVER_CORPSE" then return YES_BUTTON end   -- at your corpse; only has Accept
@@ -204,6 +217,10 @@ local function FirstChoice(which, data)
     if which == "AUCTION_HOUSE_POST_ERROR" then return YES_BUTTON end   -- only has Okay
     if which == "COD_CONFIRMATION" or which == "DELETE_MAIL" or which == "DELETE_MONEY"
         or which == "CONFIRM_MAIL_ITEM_UNREFUNDABLE" then
+        return NO_BUTTON
+    end
+    if which == "CONFIRM_SAVE_EQUIPMENT_SET" then return YES_BUTTON end
+    if which == "CONFIRM_DELETE_EQUIPMENT_SET" or which == "CONFIRM_OVERWRITE_EQUIPMENT_SET" then
         return NO_BUTTON
     end
     if which == "COD_ALERT" then return YES_BUTTON end   -- only has Close

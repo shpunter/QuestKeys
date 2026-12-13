@@ -549,7 +549,9 @@ function HookBox(box, onEnter)
     if hooked[box] then return end
     hooked[box] = true
     box:HookScript("OnEditFocusGained", function()
-        if AuctionOpen() then selected = box end
+        if not AuctionOpen() then return end
+        selected = box
+        if not ns.auctioning then ns.GoToWindow("auction") end   -- you clicked in it
     end)
     box:HookScript("OnArrowPressed", function(_, key)
         if not ns.auctioning or (key ~= "UP" and key ~= "DOWN") then return end

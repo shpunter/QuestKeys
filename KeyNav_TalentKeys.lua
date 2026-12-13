@@ -1,9 +1,9 @@
 -- Takes the arrow keys while the talents window is open, and Enter, Ctrl+Enter,
 -- Delete and Backspace once something is selected (until then Enter still opens
 -- chat). Gives them back when it closes, in combat, and while a question, a
--- quest, an NPC's lines, a trainer, a vendor, the auction house, the mailbox or
--- the world map needs the same keys. Meanwhile the bag and profession keys stand
--- back. While you type in the search box, that box has the keys.
+-- quest, an NPC's lines or another window has the keys. Left and right past its
+-- edge go to the window beside it. While you type in the search box, that box has
+-- the keys.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton     = ns.KeyButton
@@ -49,11 +49,10 @@ local BACK = ClickButton("KeyNavButtonTalentBack", ns.TakeBackTalent)
 
 -- gives the keys out again from scratch, for whatever is open now
 local function UpdateTalentKeys()
+    local hasKeys = ns.HasKeys("talents")   -- also in combat, to know what opened last
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
-    local choosing = ns.TalentsOpen() and not (inCombat or ns.asking or ns.questing
-        or ns.talking or ns.training or ns.shopping or ns.mapping or ns.VendorOpen()
-        or ns.AuctionOpen() or ns.MailOpen())
+    local choosing = hasKeys and not (inCombat or ns.asking or ns.questing or ns.talking)
     if choosing then
         for key, button in pairs(ARROWS) do
             SetOverrideBindingClick(owner, true, key, button)
@@ -79,10 +78,19 @@ end
 
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     ARROWS[dir] = KeyButton("KeyNavButtonTalent" .. dir, function()
-        ns.MoveInTalents(dir)
+        local moved = ns.MoveInTalents(dir)
         UpdateTalentKeys()   -- the first press also takes Enter
+        if not moved then ns.LeaveWindow("talents", dir) end
     end)
 end
+
+ns.AddWindow("talents", {
+    isOpen = ns.TalentsOpen,
+    frames = function() return { PlayerSpellsFrame } end,
+    arrive = function(dir)
+        if ns.TalentsActive() then ns.RefreshTalents(true) else ns.MoveInTalents(dir) end
+    end,
+})
 
 -- the game loads the talents window when you first open it or the spell book
 EventUtil.ContinueOnAddOnLoaded("Blizzard_PlayerSpells", function()
@@ -94,7 +102,6 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_PlayerSpells", function()
     end)
 end)
 
-MerchantFrame:HookScript("OnHide", UpdateTalentKeys)
 
 owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")

@@ -1,20 +1,18 @@
 -- Takes the arrow keys and Enter while the auction house is open, and gives them
--- back when it closes, in combat, and while a question is open. While you type in
--- one of its boxes, that box has the keys.
--- The auction house opens your bags as well, so the two share the keys: they
--- start here, right past its edge goes to the bags, left past theirs comes back.
+-- back when it closes, in combat, and while a question is open or another window
+-- has the keys. While you type in one of its boxes, that box has the keys.
+-- The auction house opens your bags as well. The keys start here; left and right
+-- past its edge go to the window beside it, such as the bags.
 -- In the bags Enter puts the selected item up for sale.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton     = ns.KeyButton
-local AnyBagOpen    = ns.AnyBagOpen
 local AuctionOpen   = ns.AuctionOpen
 local UpdateBagKeys = ns.UpdateBagKeys
 local Warn          = ns.Warn
 
 local owner = CreateFrame("Frame")
 local inCombat = InCombatLockdown()
-local inBags = false   -- whether the keys went over to the bags
 
 -- The pages of this window change in many ways: results arrive, auctions end,
 -- the game opens another page. So the frame around the selection is simply
@@ -35,10 +33,10 @@ local PRESS
 
 -- gives the keys out again from scratch, for whatever is open now
 local function UpdateAuctionKeys()
+    local hasKeys = ns.HasKeys("auction")   -- also in combat, to know what opened last
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
-    if not AnyBagOpen() then inBags = false end
-    local auctioning = AuctionOpen() and not inBags and not inCombat
+    local auctioning = hasKeys and not inCombat
     if auctioning and not ns.asking then
         for key, button in pairs(ARROWS) do
             SetOverrideBindingClick(owner, true, key, button)
@@ -58,36 +56,23 @@ local function UpdateAuctionKeys()
     end
 end
 
-local function GoToBags()
-    if not AnyBagOpen() then
-        Warn("Open your bags first.")
-        return
-    end
-    inBags = true
-    UpdateAuctionKeys()
-    ns.ShowSelection()
-    UpdateBagKeys()   -- a slot is selected now, so this also takes Enter
-end
-
--- from the bags back to the auction house, if it is open
-local function GoToAuction()
-    if not AuctionOpen() then return end
-    inBags = false
-    UpdateAuctionKeys()
-    ns.RefreshAuction(true)
-end
+ns.AddWindow("auction", {
+    isOpen = AuctionOpen,
+    frames = function() return { AuctionHouseFrame } end,
+    arrive = function() ns.RefreshAuction(true) end,
+})
 
 -- from the bags: puts the item in a slot up for sale and goes on with its price
 local function SellAtAuction(button)
-    if ns.PutUpForSale(button) then GoToAuction() end
+    if ns.PutUpForSale(button) then ns.GoToWindow("auction") end
 end
 
 PRESS = KeyButton("KeyNavButtonAuctionPress", function()
-    if ns.PressInAuction() then GoToBags() end
+    if ns.PressInAuction() and not ns.GoToWindow("bags") then Warn("Open your bags first.") end
 end)
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     ARROWS[dir] = KeyButton("KeyNavButtonAuction" .. dir, function()
-        if not ns.MoveInAuction(dir) and dir == "RIGHT" and AnyBagOpen() then GoToBags() end
+        if not ns.MoveInAuction(dir) then ns.LeaveWindow("auction", dir) end
     end)
 end
 
@@ -98,20 +83,15 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_AuctionHouseUI", function()
         UpdateAuctionKeys()
         -- next frame, when the game has cleared what you searched for last time
         C_Timer.After(0, function()
-            if AuctionOpen() and not inBags and not inCombat then ns.StartAuction() end
+            if ns.HasKeys("auction") and not inCombat then ns.StartAuction() end
         end)
     end)
     AuctionHouseFrame:HookScript("OnHide", function()
-        inBags = false
         ns.ForgetAuction()
         UpdateAuctionKeys()
         UpdateBagKeys()   -- also when the bags had the keys
     end)
 end)
--- closing the bags hands the keys back to the auction house
-for _, frame in ipairs(ns.BAG_FRAMES) do
-    frame:HookScript("OnHide", UpdateAuctionKeys)
-end
 
 owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")
@@ -122,5 +102,4 @@ end)
 
 -- shared with the other KeyNav files
 ns.UpdateAuctionKeys = UpdateAuctionKeys
-ns.GoToAuction       = GoToAuction
 ns.SellAtAuction     = SellAtAuction

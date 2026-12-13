@@ -1,8 +1,8 @@
 -- Takes the arrow keys while the professions window is open, and Enter once
 -- something is selected (until then Enter still opens chat). Gives them back
--- when it closes, in combat, and while a question, a quest, an NPC's lines, a
--- trainer, a vendor, the auction house, the mailbox, the world map or the talents
--- window needs the same keys. Meanwhile the bag keys stand back.
+-- when it closes, in combat, and while a question, a quest, an NPC's lines or
+-- another window has the keys. Left and right past its edge go to the window
+-- beside it.
 local ADDON, ns = ...
 -- from the files loaded before this one
 local KeyButton     = ns.KeyButton
@@ -59,12 +59,10 @@ local ARROWS = {}
 
 -- gives the keys out again from scratch, for whatever is open now
 local function UpdateProfessionKeys()
+    local hasKeys = ns.HasKeys("professions")   -- also in combat, to know what opened last
     if InCombatLockdown() then return end
     ClearOverrideBindings(owner)
-    local open = ProfessionsFrame and ProfessionsFrame:IsVisible() or false
-    local crafting = open and not (inCombat or ns.asking or ns.questing or ns.talking
-        or ns.training or ns.shopping or ns.mapping or ns.choosingTalents
-        or ns.VendorOpen() or ns.AuctionOpen() or ns.MailOpen())
+    local crafting = hasKeys and not (inCombat or ns.asking or ns.questing or ns.talking)
     if crafting then
         for key, button in pairs(ARROWS) do
             SetOverrideBindingClick(owner, true, key, button)
@@ -85,10 +83,19 @@ end
 
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     ARROWS[dir] = KeyButton("KeyNavButtonProfession" .. dir, function()
-        ns.MoveInProfessions(dir)
+        local moved = ns.MoveInProfessions(dir)
         UpdateProfessionKeys()   -- the first press also takes Enter
+        if not moved then ns.LeaveWindow("professions", dir) end
     end)
 end
+
+ns.AddWindow("professions", {
+    isOpen = function() return ProfessionsFrame ~= nil and ProfessionsFrame:IsVisible() end,
+    frames = function() return { ProfessionsFrame } end,
+    arrive = function(dir)
+        if ns.ProfessionActive() then ns.ShowProfession() else ns.MoveInProfessions(dir) end
+    end,
+})
 
 -- next frame, when the game has filled the page
 local function PageChanged()
@@ -109,18 +116,22 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
     ProfessionsFrame.BookPage:HookScript("OnShow", PageChanged)
     ProfessionsFrame.BookPage:HookScript("OnHide", PageChanged)
     owner:RegisterEvent("TRADE_SKILL_SHOW")   -- from one profession to another
+    local function Refresh()
+        if ns.crafting and not inCombat then ns.RefreshProfession() end
+    end
+    local list = ProfessionsFrame.CraftingPage.RecipeList
     -- scrolling and crafting hand the buttons to other lines
-    ProfessionsFrame.CraftingPage.RecipeList.ScrollBox:RegisterCallback(
-        ScrollBoxListMixin.Event.OnUpdate, function()
-            if ns.crafting and not inCombat then ns.RefreshProfession() end
-        end, owner)
+    list.ScrollBox:RegisterCallback(ScrollBoxListMixin.Event.OnUpdate, Refresh, owner)
+    -- When the game builds the list anew, it selects the recipe again only after
+    -- the update above, and OnRecipeSelected below stays silent as it's the same one.
+    list.selectionBehavior:RegisterCallback(
+        SelectionBehaviorMixin.Event.OnSelectionChanged, Refresh, owner)
     EventRegistry:RegisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", function()
         ns.RecipeSelected()
-        if ns.crafting and not inCombat then ns.RefreshProfession() end
+        Refresh()
     end, owner)
 end)
 
-MerchantFrame:HookScript("OnHide", UpdateProfessionKeys)
 
 owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")

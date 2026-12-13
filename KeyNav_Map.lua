@@ -148,12 +148,22 @@ local function Select(pin)
 end
 
 -- Arrow key: the first press selects, the next ones move. With the selected pin
--- zoomed out of sight it starts again.
+-- zoomed out of sight it starts again. False when there is nothing further that
+-- way.
 local function MoveOnMap(dir)
     local list = PinsInSight()
-    if #list == 0 then return end
+    if #list == 0 then return false end
     local now = SelectedPin(list)
-    Select(now and NextPin(list, now, dir) or FirstPin(list))
+    local pin = now and NextPin(list, now, dir) or FirstPin(list)
+    Select(pin)
+    return pin ~= now
+end
+
+-- shows the selected pin with its tooltip; the first one when none is in sight
+local function ShowOnMap()
+    local list = PinsInSight()
+    local pin = SelectedPin(list) or FirstPin(list)
+    if pin then Select(pin) end
 end
 
 -- Enter: a left click on the pin, which tracks the quest or stops tracking it.
@@ -180,6 +190,7 @@ end
 -- shared with the other KeyNav files
 ns.HasMapPins       = HasMapPins
 ns.MoveOnMap        = MoveOnMap
+ns.ShowOnMap        = ShowOnMap
 ns.PressOnMap       = PressOnMap
 ns.MapSelected      = MapSelected
 ns.RefreshMapMarker = RefreshMapMarker
