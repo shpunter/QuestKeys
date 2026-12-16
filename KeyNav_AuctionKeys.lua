@@ -64,6 +64,7 @@ ns.AddWindow("auction", {
 
 -- from the bags: puts the item in a slot up for sale and goes on with its price
 local function SellAtAuction(button)
+    if ns.Protected(button:GetBagID(), button:GetID()) then return end
     if ns.PutUpForSale(button) then ns.GoToWindow("auction") end
 end
 

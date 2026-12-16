@@ -7,8 +7,9 @@
 -- here may touch AuctionHouseFrame before SetUpAuction.
 local ADDON, ns = ...
 -- from the files loaded before this one
-local InView = ns.InView
-local Warn   = ns.Warn
+local InView  = ns.InView
+local Warn    = ns.Warn
+local TipLost = ns.TipLost
 
 local DURATIONS = 3   -- the game offers three lengths for an auction
 
@@ -18,6 +19,7 @@ local rows = {}       -- list -> place of its selected line
 local fromMenu        -- whether the filter menu was open a moment ago
 local marked          -- what the frame is on: a control or a list's line
 local tipFor          -- what our tooltip was last shown for
+local tipOpened       -- whether that had a tooltip at all
 
 -- filled by SetUpAuction
 local house, searchBox, results, categories, filter
@@ -187,7 +189,7 @@ end
 
 local function HideAuctionTip()
     if GameTooltip:IsOwned(marker) then GameTooltip:Hide() end
-    tipFor = nil
+    tipFor, tipOpened = nil, false
 end
 
 -- The tooltip belongs to our marker, not to the line: the line's own mouse-over
@@ -254,9 +256,19 @@ local function RefreshAuction(moved)
         marked = button
     end
     local rowData = IsList(target) and button.rowData or nil
-    local free = GameTooltip:IsOwned(marker) or not GameTooltip:IsShown()
-    if moved or (free and tipFor ~= (rowData or target)) then ShowAuctionTip(target, rowData) end
+    local lost = TipLost()
+    local free = lost or GameTooltip:IsOwned(marker)
+    if moved or (free and tipFor ~= (rowData or target)) or (lost and tipOpened) then
+        ShowAuctionTip(target, rowData)
+        tipOpened = GameTooltip:IsOwned(marker) and GameTooltip:IsShown()
+    end
 end
+
+-- The game takes the tooltip for things in the world in here. Taking it back at
+-- once, before anything is drawn, keeps it from blinking.
+hooksecurefunc(GameTooltip, "SetWorldCursor", function()
+    if tipOpened and marker:IsVisible() then RefreshAuction(false) end
+end)
 
 ---------------------------------------------------------------- moving
 

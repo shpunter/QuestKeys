@@ -52,6 +52,12 @@ local function Center(button)
     return x * scale, y * scale
 end
 
+-- whether the first of two places comes before the second in reading order
+local function ComesBefore(x, y, otherX, otherY)
+    if math.abs(y - otherY) > 1 then return y > otherY end
+    return x < otherX
+end
+
 -- first item in reading order; the first slot when the bags are empty
 local function FirstButton(list)
     local best, bestHas, bestX, bestY
@@ -61,8 +67,7 @@ local function FirstButton(list)
         local better
         if not best then better = true
         elseif has ~= bestHas then better = has
-        elseif math.abs(y - bestY) > 1 then better = y > bestY
-        else better = x < bestX end
+        else better = ComesBefore(x, y, bestX, bestY) end
         if better then best, bestHas, bestX, bestY = button, has, x, y end
     end
     return best
@@ -121,6 +126,13 @@ end
 
 local marker = NewMarker()
 
+-- Whether a tooltip we opened is gone, though nothing else on screen needs it.
+-- The game takes the tooltip for whatever passes under the mouse in the world,
+-- such as a player walking by, and then fades it out. UIParent owns it then.
+local function TipLost()
+    return not GameTooltip:IsShown() or GameTooltip:IsOwned(UIParent)
+end
+
 local function HideBagTip()
     if tipButton and GameTooltip:IsOwned(tipButton) then tipButton:OnLeave() end
     tipButton = nil
@@ -151,6 +163,31 @@ local function Select(button)
     end
 end
 
+-- brings the tooltip back when the game took it
+local function RestoreTip()
+    if not (tipButton and marker:IsVisible() and TipLost()) then return end
+    local button = SelectedButton()
+    tipButton = button and button:HasItem() and button or nil   -- it may be sold by now
+    if tipButton then
+        GameTooltip:Hide()   -- also ends the fading
+        tipButton:OnEnter()
+    end
+end
+
+-- The game takes it in here. Taking it back at once, before anything is drawn,
+-- keeps it from blinking.
+hooksecurefunc(GameTooltip, "SetWorldCursor", RestoreTip)
+
+-- for whatever else hides it; runs only while the marker shows
+local LOOK_AGAIN = 0.05   -- seconds
+local waited = 0
+marker:SetScript("OnUpdate", function(_, elapsed)
+    waited = waited + elapsed
+    if waited < LOOK_AGAIN then return end
+    waited = 0
+    RestoreTip()
+end)
+
 -- Arrow key: the first press selects the first item, the next ones move.
 -- False when there is nothing further that way.
 local function MoveSelection(dir)
@@ -173,6 +210,42 @@ local function ClearSelection()
     HideMarker()
 end
 
+-- The item after this one in reading order among those in the same window of the
+-- Bag addon, or the one before it when it is the last; nil when it is alone.
+local function Neighbour(button)
+    local window = BagTrash_WindowOf(button)
+    local x, y = Center(button)
+    local after, afterX, afterY, before, beforeX, beforeY
+    for _, other in ipairs(Slots()) do
+        if other ~= button and other:HasItem() and BagTrash_WindowOf(other) == window then
+            local ox, oy = Center(other)
+            if ComesBefore(x, y, ox, oy) then
+                if not after or ComesBefore(ox, oy, afterX, afterY) then
+                    after, afterX, afterY = other, ox, oy
+                end
+            elseif not before or ComesBefore(beforeX, beforeY, ox, oy) then
+                before, beforeX, beforeY = other, ox, oy
+            end
+        end
+    end
+    return after or before
+end
+
+-- Changes the selected item's mark with one of the Bag addon's functions. If that
+-- puts the item into another window, the selection stays in this one and goes to
+-- the item beside it. An item that was alone here keeps the selection.
+local function MarkSelected(toggle)
+    local button = SelectedButton()
+    if not button then return end
+    local window, neighbour = BagTrash_WindowOf(button), Neighbour(button)
+    local problem = toggle(button)
+    if problem then
+        ns.Warn(problem)
+    elseif neighbour and BagTrash_WindowOf(button) ~= window then
+        Select(neighbour)
+    end
+end
+
 -- shared with the other KeyNav files
 ns.BAG_FRAMES     = BAG_FRAMES
 ns.AnyBagOpen     = AnyBagOpen
@@ -180,7 +253,9 @@ ns.SelectedButton = SelectedButton
 ns.NextButton     = NextButton
 ns.MoveSelection  = MoveSelection
 ns.ShowSelection  = ShowSelection
+ns.MarkSelected   = MarkSelected
 ns.NewMarker      = NewMarker
+ns.TipLost        = TipLost
 ns.RefreshMarker  = RefreshMarker
 ns.HideMarker     = HideMarker
 ns.ClearSelection = ClearSelection
