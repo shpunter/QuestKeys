@@ -1,5 +1,5 @@
 -- Takes the arrow keys while a bag is open, and Enter (alone, with
--- Shift, Alt or Ctrl) and Delete once a slot
+-- Shift, Alt or Ctrl), Delete and Backspace once a slot
 -- is selected (until then Enter still opens chat). Gives them back when the bags close,
 -- in combat, and while a quest window, an NPC's lines or another window has the
 -- keys. Left and right past the edge go to the window beside the bags.
@@ -33,6 +33,10 @@ use:SetScript("PreClick", function(self)
     if InCombatLockdown() then return end
     local button = SelectedButton()
     if button and not button:HasItem() then button = nil end
+    -- a spell that waits for an item, such as Disenchant from the spellbook
+    if button and SpellIsTargeting() and ns.Protected(button:GetBagID(), button:GetID()) then
+        button = nil
+    end
     if button and VendorOpen() then
         Warn("Shift+Enter sells. Close the vendor to use items.")
         button = nil
@@ -49,9 +53,8 @@ use:SetScript("PreClick", function(self)
     self:SetAttribute("clickbutton", button)
 end)
 
--- Shift+Enter, Alt+Enter or Delete sells at a vendor or the auction house and
--- offers to destroy anywhere else. Left Alt+Enter may never reach addons (it is
--- also the window mode shortcut), hence the other keys.
+-- Shift+Enter or Delete sells at a vendor or the auction house and offers to
+-- destroy anywhere else. So does Alt+Enter when the Bag addon is not there.
 local DROP = KeyButton("KeyNavButtonDropItem", ns.SellOrDestroy)
 
 -- Ctrl+Enter disenchants. Casting is also left to the game's own secure button:
@@ -72,6 +75,16 @@ disenchant:SetScript("PostClick", function(self)
     if self:GetAttribute("type") and SpellIsTargeting() then
         Warn("Disenchant is still on your cursor. Escape puts it away.")
     end
+end)
+
+-- Alt+Enter marks the item as trash and Backspace as protected; the same key again
+-- removes the mark. The Bag addon keeps the marks. Left Alt+Enter may never reach addons (it is also the window mode
+-- shortcut), hence Ctrl+Shift+Enter as well.
+local TRASH = KeyButton("KeyNavButtonTrashItem", function()
+    ns.MarkSelected(BagTrash_ToggleTrash)
+end)
+local PROTECT = KeyButton("KeyNavButtonProtectItem", function()
+    ns.MarkSelected(BagTrash_ToggleProtected)
 end)
 
 local ARROWS = {}
@@ -112,13 +125,19 @@ local function UpdateKeys()
     if SelectedButton() then
         SetOverrideBindingClick(owner, true, "ENTER", USE, "RightButton")
         SetOverrideBindingClick(owner, true, "NUMPADENTER", USE, "RightButton")
-        SetOverrideBindingClick(owner, true, "ALT-ENTER", DROP)
-        SetOverrideBindingClick(owner, true, "ALT-NUMPADENTER", DROP)
+        local altEnter = BagTrash_ToggleTrash and TRASH or DROP
+        SetOverrideBindingClick(owner, true, "ALT-ENTER", altEnter)
+        SetOverrideBindingClick(owner, true, "ALT-NUMPADENTER", altEnter)
         SetOverrideBindingClick(owner, true, "SHIFT-ENTER", DROP)
         SetOverrideBindingClick(owner, true, "SHIFT-NUMPADENTER", DROP)
         SetOverrideBindingClick(owner, true, "DELETE", DROP)
         SetOverrideBindingClick(owner, true, "CTRL-ENTER", DISENCHANT)
         SetOverrideBindingClick(owner, true, "CTRL-NUMPADENTER", DISENCHANT)
+        if BagTrash_ToggleTrash then
+            SetOverrideBindingClick(owner, true, "BACKSPACE", PROTECT)
+            SetOverrideBindingClick(owner, true, "CTRL-SHIFT-ENTER", TRASH)
+            SetOverrideBindingClick(owner, true, "CTRL-SHIFT-NUMPADENTER", TRASH)
+        end
     end
 end
 

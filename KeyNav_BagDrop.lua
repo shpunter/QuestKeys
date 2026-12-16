@@ -19,6 +19,13 @@ local function VendorOpen()
     return MerchantFrame:IsShown()
 end
 
+-- Whether the item is marked as protected in the Bag addon; says so if it is.
+local function Protected(bag, slot)
+    if not (BagTrash_IsProtected and BagTrash_IsProtected(bag, slot)) then return false end
+    Warn("This item is protected. Backspace removes the protection.")
+    return true
+end
+
 -- identifies this very item, so a moved or swapped one is never destroyed
 local function ItemGUID(bag, slot)
     local location = ItemLocation:CreateFromBagAndSlot(bag, slot)
@@ -85,7 +92,7 @@ local function ItemToDisenchant()
         return
     end
     local bag, slot, info = SelectedItem()
-    if not bag then return end
+    if not bag or Protected(bag, slot) then return end
     local class = select(6, C_Item.GetItemInfoInstant(info.itemID))
     if (class ~= Enum.ItemClass.Weapon and class ~= Enum.ItemClass.Armor)
         or (info.quality or 0) < UNCOMMON then
@@ -98,6 +105,8 @@ end
 local function SellOrDestroy()
     local bag, slot, info = SelectedItem()
     if not bag then return end
+    -- sending it in a letter is allowed
+    if not ns.SendPageOpen() and Protected(bag, slot) then return end
 
     if VendorOpen() then
         if MerchantFrame.selectedTab ~= 1 then
@@ -135,5 +144,6 @@ end
 -- shared with the other KeyNav files
 ns.Warn             = Warn
 ns.VendorOpen       = VendorOpen
+ns.Protected        = Protected
 ns.SellOrDestroy    = SellOrDestroy
 ns.ItemToDisenchant = ItemToDisenchant

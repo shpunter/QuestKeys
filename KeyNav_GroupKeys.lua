@@ -33,8 +33,14 @@ local function ClickButton(name, findTarget, after)
     button:RegisterForClicks("AnyDown")
     button:SetAttribute("useOnKeyDown", true)
     button:SetAttribute("type", "click")
+    -- for a held arrow key; what needs the game's click waits for a real press
+    local function Again()
+        if findTarget("LeftButton") then return false end
+        after()
+    end
     button:SetScript("PreClick", function(self, mouseButton)
         if InCombatLockdown() then return end
+        ns.StartHold(name, Again)
         self:SetAttribute("clickbutton", findTarget(mouseButton))
     end)
     button:SetScript("PostClick", function()

@@ -82,8 +82,10 @@ local function GoToWindow(name, dir)
 end
 
 -- An arrow found nothing further that way in a window: on to the one beside it.
--- Returns whether there is one.
+-- Returns whether there is one. A key that is only held stops at the edge, so that
+-- you don't end up in another window by accident.
 local function LeaveWindow(name, dir)
+    if ns.repeating then return false end
     local to = Beside(name, dir)
     return to ~= nil and GoToWindow(to, dir)
 end
