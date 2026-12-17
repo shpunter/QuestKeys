@@ -62,6 +62,10 @@ local function SelectedItem()
         Warn("No bag slot is selected.")
         return
     end
+    if button.bagAction then
+        Warn("Enter presses this button.")
+        return
+    end
     -- something on the cursor would turn this into a different action
     if CursorHasItem() or SpellIsTargeting() then
         Warn("Put down what is on your cursor first.")

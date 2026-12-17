@@ -128,8 +128,22 @@ local function Needs(button)
     return lines
 end
 
+-- The game's AppendInfo would keep every talent passed in a hidden list, and
+-- show them all at once when spell data loads. So the lines are copied here;
+-- RefreshTalents shows the tooltip again once the data is loaded.
 local function AddRank(entry, node)
-    GameTooltip:AppendInfo("GetTraitEntry", entry.entryID, entry.rank + (node.ranksIncreased or 0))
+    local data = C_TooltipInfo.GetTraitEntry(entry.entryID, entry.rank + (node.ranksIncreased or 0))
+    if not data then return end
+    for _, line in ipairs(data.lines) do
+        local left = line.leftColor or NORMAL_FONT_COLOR
+        if line.rightText then
+            local right = line.rightColor or NORMAL_FONT_COLOR
+            GameTooltip:AddDoubleLine(line.leftText or "", line.rightText,
+                left.r, left.g, left.b, right.r, right.g, right.b)
+        elseif line.leftText then
+            GameTooltip:AddLine(line.leftText, left.r, left.g, left.b, line.wrapText or false)
+        end
+    end
 end
 
 local function ShowTalentTip(button)
