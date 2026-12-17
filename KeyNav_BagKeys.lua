@@ -32,6 +32,10 @@ use:SetAttribute("type", "click")
 use:SetScript("PreClick", function(self)
     if InCombatLockdown() then return end
     local button = SelectedButton()
+    if button and button.bagAction then   -- a Bag addon button, such as "Disenchant all"
+        self:SetAttribute("clickbutton", button)
+        return
+    end
     if button and not button:HasItem() then button = nil end
     -- a spell that waits for an item, such as Disenchant from the spellbook
     if button and SpellIsTargeting() and ns.Protected(button:GetBagID(), button:GetID()) then
@@ -103,6 +107,7 @@ local function UpdateKeys()
     ns.UpdateTalentKeys()
     ns.UpdateGroupKeys()
     ns.UpdateFinderKeys()
+    ns.UpdateBossNavKeys()
     ns.UpdateProfessionKeys()
     ns.UpdateCharacterKeys()
     ClearOverrideBindings(owner)
@@ -122,7 +127,13 @@ local function UpdateKeys()
         SetOverrideBindingClick(owner, true, key, button)
     end
     RefreshMarker()
-    if SelectedButton() then
+    local selected = SelectedButton()
+    if selected and selected.bagAction then
+        -- a Bag addon button, such as "Disenchant all": Enter presses it, the
+        -- other keys are for items
+        SetOverrideBindingClick(owner, true, "ENTER", selected:GetName(), "LeftButton")
+        SetOverrideBindingClick(owner, true, "NUMPADENTER", selected:GetName(), "LeftButton")
+    elseif selected then
         SetOverrideBindingClick(owner, true, "ENTER", USE, "RightButton")
         SetOverrideBindingClick(owner, true, "NUMPADENTER", USE, "RightButton")
         local altEnter = BagTrash_ToggleTrash and TRASH or DROP
@@ -166,8 +177,14 @@ owner:RegisterEvent("PLAYER_REGEN_ENABLED")
 owner:RegisterEvent("BAG_UPDATE_DELAYED")
 owner:SetScript("OnEvent", function(_, event)
     if event == "BAG_UPDATE_DELAYED" then
-        -- next frame, when the game has redrawn its slots
-        if AnyBagOpen() then C_Timer.After(0, UpdateKeys) end
+        -- next frame, when the game has redrawn its slots and the Bag addon has
+        -- put them in its windows (it loads first, so its own wait ends first)
+        if AnyBagOpen() then
+            C_Timer.After(0, function()
+                ns.KeepWindow()
+                UpdateKeys()
+            end)
+        end
         return
     end
     inCombat = event == "PLAYER_REGEN_DISABLED"

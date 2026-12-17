@@ -27,7 +27,8 @@
 -- An invitation to a group can also pop up just as you press Enter. A plain one
 -- starts on nothing, like Release Spirit. One that asks for your role has a window of
 -- its own: it starts on a role, Enter ticks it, down goes to Accept and Decline and
--- up goes back to the roles.
+-- up goes back to the roles. The group leader's "Select Your Role" works the same
+-- way, with only Accept below the roles.
 -- When the only button is already chosen, left and right stay with the game, so
 -- you can still turn with them while "Resurrect now?" is open.
 -- While a question is open the bag, quest, talk, trainer, vendor, auction, mail
@@ -58,27 +59,35 @@ local choice = NO_BUTTON
 -- the older ones wait here and get them back when it closes.
 local waiting = {}
 
--- The invitation that asks for your role, and what can be chosen in it: a row of
--- roles and below that a row of two buttons.
+-- The windows that ask for your role, and what can be chosen in them: a row of
+-- roles and below that a row of buttons. An invitation has Accept and Decline,
+-- the group leader's "Select Your Role" only Accept.
 local invite = LFGInvitePopup
-local INVITE_BUTTONS = {
-    LFGInvitePopupRoleButtonTank, LFGInvitePopupRoleButtonHealer, LFGInvitePopupRoleButtonDPS,
-    LFGInvitePopupAcceptButton, LFGInvitePopupDeclineButton,
+local poll = RolePollPopup
+local ROLE_WINDOWS = {
+    [invite] = {
+        LFGInvitePopupRoleButtonTank, LFGInvitePopupRoleButtonHealer, LFGInvitePopupRoleButtonDPS,
+        LFGInvitePopupAcceptButton, LFGInvitePopupDeclineButton,
+    },
+    [poll] = {
+        RolePollPopupRoleButtonTank, RolePollPopupRoleButtonHealer, RolePollPopupRoleButtonDPS,
+        RolePollPopupAcceptButton,
+    },
 }
 local ROLES, ACCEPT, DECLINE = 3, 4, 5
 local marker = ns.NewMarker()   -- the roles have no mouse-over look
 
 -- whether a role is needed and your class can take it
-local function CanTake(role)
-    return INVITE_BUTTONS[role].checkButton:IsEnabled()
+local function CanTake(buttons, role)
+    return buttons[role].checkButton:IsEnabled()
 end
 
 -- the role that is ticked, or else the first you can take; nil when there is none
-local function FirstRole()
+local function FirstRole(buttons)
     local first
     for role = 1, ROLES do
-        if CanTake(role) then
-            if INVITE_BUTTONS[role].checkButton:GetChecked() then return role end
+        if CanTake(buttons, role) then
+            if buttons[role].checkButton:GetChecked() then return role end
             first = first or role
         end
     end
@@ -98,8 +107,8 @@ end
 local function LightChoice()
     Unlight()
     if choice == NOTHING then return end
-    if dialog == invite then
-        marker:PutOn(INVITE_BUTTONS[choice])
+    if ROLE_WINDOWS[dialog] then
+        marker:PutOn(ROLE_WINDOWS[dialog][choice])
         return
     end
     lit = dialog:GetButton(choice)
@@ -120,38 +129,39 @@ local function ChooseShown(from, to, step)
     end
 end
 
--- Moves in the invitation; stays put at the edges. Accept can be chosen before a role
--- is ticked, so that down never leads to Decline instead.
-local function MoveInInvite(dir)
+-- Moves in a window that asks for your role; stays put at the edges. Accept can be
+-- chosen before a role is ticked, so that down never leads to Decline instead.
+local function MoveInRoles(buttons, dir)
     if dir == "DOWN" then
         if choice <= ROLES then choice = ACCEPT end
     elseif dir == "UP" then
-        if choice > ROLES then choice = FirstRole() or choice end
+        if choice > ROLES then choice = FirstRole(buttons) or choice end
     elseif choice > ROLES then
-        choice = dir == "LEFT" and ACCEPT or DECLINE
+        choice = (dir == "RIGHT" and buttons[DECLINE]) and DECLINE or ACCEPT
     else
         local step = dir == "LEFT" and -1 or 1
         local to = choice + step
-        while to >= 1 and to <= ROLES and not CanTake(to) do to = to + step end
+        while to >= 1 and to <= ROLES and not CanTake(buttons, to) do to = to + step end
         if to >= 1 and to <= ROLES then choice = to end
     end
     LightChoice()
 end
 
-local INVITE_ARROWS = {}
+local ROLE_ARROWS = {}
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-    INVITE_ARROWS[dir] = KeyButton("KeyNavButtonInvite" .. dir, function()
-        if dialog == invite then MoveInInvite(dir) end
+    ROLE_ARROWS[dir] = KeyButton("KeyNavButtonInvite" .. dir, function()
+        local buttons = ROLE_WINDOWS[dialog]
+        if buttons then MoveInRoles(buttons, dir) end
     end)
 end
 
--- what Enter has to click in the invitation, or nil
-local function InviteButton()
-    if choice == ACCEPT and not INVITE_BUTTONS[ACCEPT]:IsEnabled() then
-        Warn(FirstRole() and "Choose a role first." or "They don't need a role you can take.")
+-- what Enter has to click in a window that asks for your role, or nil
+local function RoleWindowButton(buttons)
+    if choice == ACCEPT and not buttons[ACCEPT]:IsEnabled() then
+        Warn(FirstRole(buttons) and "Choose a role first." or "They don't need a role you can take.")
         return nil
     end
-    return INVITE_BUTTONS[choice]
+    return buttons[choice]
 end
 
 -- with nothing chosen yet, left takes the leftmost button and right the rightmost
@@ -185,8 +195,8 @@ securePress:SetAttribute("type", "click")
 securePress:SetScript("PreClick", function(self)
     if InCombatLockdown() then return end
     local button
-    if dialog == invite then
-        button = InviteButton()
+    if ROLE_WINDOWS[dialog] then
+        button = RoleWindowButton(ROLE_WINDOWS[dialog])
     elseif dialog and choice ~= NOTHING then
         button = dialog:GetButton(choice)
     end
@@ -223,8 +233,8 @@ function UpdateAskKeys()
         Unlight()   -- in combat the question is for the mouse
         return
     end
-    if dialog == invite then
-        for key, button in pairs(INVITE_ARROWS) do
+    if ROLE_WINDOWS[dialog] then
+        for key, button in pairs(ROLE_ARROWS) do
             SetOverrideBindingClick(owner, true, key, button)
         end
         SetOverrideBindingClick(owner, true, "ENTER", SECURE_PRESS)
@@ -353,9 +363,16 @@ end)
 -- The game fills the invitation after showing it. Not all roles may be needed, and
 -- when only one is left it is ticked already.
 hooksecurefunc("LFGInvitePopup_Update", function()
-    if invite:IsShown() then Asked(invite, FirstRole() or ACCEPT) end
+    if invite:IsShown() then Asked(invite, FirstRole(ROLE_WINDOWS[invite]) or ACCEPT) end
 end)
 invite:HookScript("OnHide", function() Answered(invite) end)
+
+-- The group leader asks everyone for a role. The game ticks the role you have
+-- already before it shows the window.
+poll:HookScript("OnShow", function()
+    Asked(poll, FirstRole(ROLE_WINDOWS[poll]) or ACCEPT)
+end)
+poll:HookScript("OnHide", function() Answered(poll) end)
 
 owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
 owner:RegisterEvent("PLAYER_REGEN_ENABLED")

@@ -21,7 +21,9 @@ local function AnyBagOpen()
     return false
 end
 
--- the slot buttons on screen, without the padlocked ones
+-- The slot buttons on screen, without the padlocked ones. The Bag addon's buttons
+-- among them, such as "Disenchant all", are selected like slots; Enter presses
+-- them. They have "bagAction" set and are never items.
 local function Slots()
     local list = {}
     for _, frame in ipairs(BAG_FRAMES) do
@@ -34,7 +36,14 @@ local function Slots()
             end
         end
     end
+    for _, button in ipairs(BagTrash_ActionButtons and BagTrash_ActionButtons() or {}) do
+        if button:IsVisible() and button:GetCenter() then list[#list + 1] = button end
+    end
     return list
+end
+
+local function IsItem(button)
+    return not button.bagAction and button:HasItem()
 end
 
 local function SelectedButton(list)
@@ -63,9 +72,10 @@ local function FirstButton(list)
     local best, bestHas, bestX, bestY
     for _, button in ipairs(list) do
         local x, y = Center(button)
-        local has = button:HasItem() and true or false
+        local has = IsItem(button)
         local better
-        if not best then better = true
+        if button.bagAction then better = false
+        elseif not best then better = true
         elseif has ~= bestHas then better = has
         else better = ComesBefore(x, y, bestX, bestY) end
         if better then best, bestHas, bestX, bestY = button, has, x, y end
@@ -87,6 +97,14 @@ local function NextButton(list, from, dir)
         elseif dir == "RIGHT" then ahead, aside = dx, math.abs(dy)
         elseif dir == "UP" then ahead, aside = dy, math.abs(dx)
         else ahead, aside = -dy, math.abs(dx) end
+        -- A wide button, such as the Bag addon's "Disenchant all", is beside you
+        -- only past its edge, not past its middle: going up or down is measured to
+        -- its nearest end. Square slots stay as they are.
+        if not (dir == "LEFT" or dir == "RIGHT") then
+            local scale = button:GetEffectiveScale()
+            local extra = (button:GetWidth() - button:GetHeight()) * scale / 2
+            if extra > 0 then aside = math.max(0, aside - extra) end
+        end
         local sideways = dir == "LEFT" or dir == "RIGHT"
         if ahead > 1 and not (sideways and aside > rowSlack) then
             local score = ahead + 2 * aside
@@ -153,8 +171,43 @@ local function RefreshMarker()
     marker:PutOn(button)
 end
 
-local function Select(button)
+-- The window a slot is shown in: one of the Bag addon's, or else its bag.
+local function WindowOf(button)
+    if BagTrash_WindowOf then return BagTrash_WindowOf(button) end
+    return button:GetParent()
+end
+
+-- The items in a window in reading order, with the given slot among them even
+-- when it is empty.
+local function ItemsIn(window, list, also)
+    local items = {}
+    for _, button in ipairs(list) do
+        if (button == also or IsItem(button)) and WindowOf(button) == window then
+            items[#items + 1] = button
+        end
+    end
+    table.sort(items, function(a, b)
+        local ax, ay = Center(a)
+        local bx, by = Center(b)
+        return ComesBefore(ax, ay, bx, by)
+    end)
+    return items
+end
+
+-- the window of the selection and its place there in reading order, from 1
+local selWindow, selIndex
+
+local function NoteWindow(button, list)
+    selWindow = WindowOf(button)
+    selIndex = 1
+    for i, item in ipairs(ItemsIn(selWindow, list or Slots(), button)) do
+        if item == button then selIndex = i end
+    end
+end
+
+local function Select(button, list)
     selBag, selSlot = button:GetBagID(), button:GetID()
+    NoteWindow(button, list)
     RefreshMarker()
     HideBagTip()
     if button:HasItem() then
@@ -207,42 +260,56 @@ end
 
 local function ClearSelection()
     selBag, selSlot = nil, nil
+    selWindow, selIndex = nil, nil
     HideMarker()
 end
 
--- The item after this one in reading order among those in the same window of the
--- Bag addon, or the one before it when it is the last; nil when it is alone.
-local function Neighbour(button)
-    local window = BagTrash_WindowOf(button)
-    local x, y = Center(button)
-    local after, afterX, afterY, before, beforeX, beforeY
-    for _, other in ipairs(Slots()) do
-        if other ~= button and other:HasItem() and BagTrash_WindowOf(other) == window then
-            local ox, oy = Center(other)
-            if ComesBefore(x, y, ox, oy) then
-                if not after or ComesBefore(ox, oy, afterX, afterY) then
-                    after, afterX, afterY = other, ox, oy
-                end
-            elseif not before or ComesBefore(beforeX, beforeY, ox, oy) then
-                before, beforeX, beforeY = other, ox, oy
-            end
-        end
+-- The selection stays in its window of the Bag addon when what is in the selected
+-- slot goes to another one: a mark changed, the item was disenchanted, sold or
+-- used up and something else or nothing is there now. It goes to the item that
+-- took its place in reading order, or to the last one when it was the last. When
+-- nothing is left in that window, to the first item of the main bag. Called once
+-- the Bag addon has placed the slots anew.
+local function KeepWindow()
+    local list = Slots()
+    local button = SelectedButton(list)
+    if not (button and selWindow) then return end
+    if WindowOf(button) == selWindow then
+        NoteWindow(button, list)   -- items before it may have come or gone
+        return
     end
-    return after or before
+    local items, to = ItemsIn(selWindow, list), nil
+    if #items > 0 then
+        to = items[math.min(selIndex, #items)]
+    else
+        local main = {}
+        for _, slot in ipairs(list) do
+            if WindowOf(slot) == ContainerFrameCombinedBags then main[#main + 1] = slot end
+        end
+        to = FirstButton(#main > 0 and main or list)
+    end
+    if marker:IsShown() then
+        Select(to, list)
+    else   -- hidden in combat and while another window has the keys
+        selBag, selSlot = to:GetBagID(), to:GetID()
+        NoteWindow(to, list)
+    end
 end
 
--- Changes the selected item's mark with one of the Bag addon's functions. If that
--- puts the item into another window, the selection stays in this one and goes to
--- the item beside it. An item that was alone here keeps the selection.
+-- Changes the selected item's mark with one of the Bag addon's functions, which
+-- puts the slots in their windows at once.
 local function MarkSelected(toggle)
     local button = SelectedButton()
     if not button then return end
-    local window, neighbour = BagTrash_WindowOf(button), Neighbour(button)
+    if button.bagAction then
+        ns.Warn("Select an item to mark it.")
+        return
+    end
     local problem = toggle(button)
     if problem then
         ns.Warn(problem)
-    elseif neighbour and BagTrash_WindowOf(button) ~= window then
-        Select(neighbour)
+    else
+        KeepWindow()
     end
 end
 
@@ -254,6 +321,7 @@ ns.NextButton     = NextButton
 ns.MoveSelection  = MoveSelection
 ns.ShowSelection  = ShowSelection
 ns.MarkSelected   = MarkSelected
+ns.KeepWindow     = KeepWindow
 ns.NewMarker      = NewMarker
 ns.TipLost        = TipLost
 ns.RefreshMarker  = RefreshMarker
