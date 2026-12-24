@@ -19,6 +19,7 @@ local selTab            -- selected tab
 local selCard           -- selected skill button on the overview
 local selHeader         -- selected category in the recipes, or nil for a recipe
 local selControl        -- selected create button or the number box, or nil for the list
+local selTop            -- selected search box, filter or its reset cross, or nil for the list
 
 ---------------------------------------------------------------- the tabs
 
@@ -136,6 +137,43 @@ local function SelectLine(node)
     if button then button:Click() end
 end
 
+---------------------------------------------------------------- search and filter
+
+local function SearchBox()
+    return RecipeList().SearchBox
+end
+
+local function Filter()
+    return RecipeList().FilterDropdown
+end
+
+-- what is on screen above the list, from left to right; the cross that resets
+-- the filters only shows while they aren't the usual ones
+local function TopRow()
+    local list = {}
+    for _, control in ipairs({ SearchBox(), Filter(), Filter().ResetButton }) do
+        if control and control:IsVisible() then list[#list + 1] = control end
+    end
+    return list
+end
+
+-- nil when the selection isn't up there, also because the cross went away
+local function SelectedTop()
+    return selTop and selTop:IsVisible() and selTop or nil
+end
+
+-- the innermost open part of the filter menu and how deep it is, or nil
+local function FilterMenu()
+    if OnOverview() or not Filter():IsMenuOpen() or not ns.OpenMenu then return nil end
+    return ns.OpenMenu()
+end
+
+local function TopHint(control)
+    if control == SearchBox() then return "Enter: type what to search for" end
+    if control == Filter() then return "Enter opens the filters" end
+    return "Enter resets the filters"
+end
+
 ---------------------------------------------------------------- the create buttons
 
 -- what is on screen below the recipe, from left to right
@@ -176,6 +214,13 @@ local function ShowProfessionTip(button)
         GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
         GameTooltip:SetSpellBookItem(ProfessionsBook_GetSpellBookItemSlot(button), PLAYER_SPELLS)
         GameTooltip:Show()
+    elseif FilterMenu() then
+        return   -- the menu speaks for itself
+    elseif SelectedTop() then
+        if button == SearchBox() and button:HasFocus() then return end   -- you are typing in it
+        GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
+        GameTooltip:SetText(TopHint(button))
+        GameTooltip:Show()
     elseif IsNumberBox(button) then
         GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
         GameTooltip:SetText("Up and Down change how many to make")
@@ -197,6 +242,12 @@ local function RefreshProfession()
             button = tabs[TabIndex(tabs)]
         elseif OnOverview() then
             button = SelectedCard(Cards())
+        elseif FilterMenu() then
+            local menu, depth = FilterMenu()
+            local items = ns.MenuItems(menu)
+            button = items[1] and items[ns.MenuIndex(items, depth)]
+        elseif SelectedTop() then
+            button = SelectedTop()
         elseif SelectedControl() then
             button = SelectedControl()
         else
@@ -212,12 +263,13 @@ local function RefreshProfession()
     if inTabs then
         -- the window covers the tab's left edge, and its right edge is empty
         marker:PutOn(button, 3, -3.5)
-    elseif IsNumberBox(button) then
+    elseif IsNumberBox(button) or button == SearchBox() then
         marker:PutOn(button, -5)   -- its border sticks out on the left
     else
         marker:PutOn(button)
     end
-    if not inTabs and not OnOverview() and not SelectedControl() then
+    if not inTabs and not OnOverview() and not FilterMenu() and not SelectedTop()
+        and not SelectedControl() then
         -- the list cuts off what sticks out, and hands its buttons to other lines
         marker:SetParent(RecipeList())
         marker:SetFrameLevel(button:GetFrameLevel() + 10)
@@ -230,25 +282,31 @@ local function ShowProfession()
     if button then ShowProfessionTip(button) end
 end
 
--- another page opened: start on it, or in the tabs when it is empty
+-- onto the page: the skill buttons, or the recipes; when nothing is found
+-- there, the search box. The tabs when the overview is empty.
+local function LeaveTabs()
+    if OnOverview() then
+        inTabs = #Cards() == 0
+    else
+        inTabs = false
+        if #Lines() == 0 then selTop = SearchBox() end
+    end
+end
+
+-- another page opened: start on it
 local function ProfessionPageChanged()
-    selTab, selCard, selHeader, selControl = nil, nil, nil, nil
-    inTabs = #(OnOverview() and Cards() or Lines()) == 0
+    selTab, selCard, selHeader, selControl, selTop = nil, nil, nil, nil, nil
+    LeaveTabs()
     HideProfessionTip()
 end
 
 local function ForgetProfession()
     active = false
-    selTab, selCard, selHeader, selControl = nil, nil, nil, nil
+    selTab, selCard, selHeader, selControl, selTop = nil, nil, nil, nil, nil
     HideProfessionMarker()
 end
 
 ---------------------------------------------------------------- the keys
-
--- from the tabs to the list or the skill buttons, unless there are none
-local function LeaveTabs()
-    inTabs = #(OnOverview() and Cards() or Lines()) == 0
-end
 
 -- These four return false when there is nothing further that way.
 local function MoveInTabs(dir)
@@ -270,7 +328,7 @@ local function MoveInTabs(dir)
 end
 
 local function GoToTabs()
-    inTabs, selTab, selControl = true, nil, nil
+    inTabs, selTab, selControl, selTop = true, nil, nil, nil
 end
 
 local function MoveOnOverview(dir)
@@ -288,13 +346,43 @@ end
 -- from the list to the create buttons
 local function GoToControls()
     selControl = Controls()[1]
+    if selControl then selTop = nil end
 end
 
+-- returns false when the list is empty
 local function GoToRecipes()
     local lines = Lines()
-    if #lines == 0 then return end
-    selControl = nil
+    if #lines == 0 then return false end
+    selControl, selTop = nil, nil
     SelectLine(lines[LineIndex(lines)])   -- it may have been scrolled away
+    return true
+end
+
+-- The search box, the filter and its reset cross: left and right go along them,
+-- right past the last one to the tabs, down to the list.
+local function MoveInTop(dir)
+    if dir == "LEFT" or dir == "RIGHT" then
+        local row = TopRow()
+        local i = (tIndexOf(row, SelectedTop()) or 1) + (dir == "LEFT" and -1 or 1)
+        if i < 1 then return false end
+        if i > #row then
+            GoToTabs()
+        else
+            selTop = row[i]
+        end
+    elseif dir == "DOWN" then
+        if not GoToRecipes() then GoToControls() end
+    end
+    return true
+end
+
+-- Up and down choose, right opens what is behind a choice, left goes back.
+-- Leaving the menu goes back to the filter.
+local function MoveInFilterMenu(dir)
+    local menu, depth = FilterMenu()
+    selTop = Filter()
+    ns.MoveInMenu(menu, depth, dir)
+    return true
 end
 
 -- Left and right go along the create buttons, up goes back to the list. In the
@@ -328,12 +416,18 @@ local function MoveInRecipes(dir)
         return false
     else
         local lines = Lines()
-        if #lines == 0 then return true end
+        if #lines == 0 then
+            if dir == "UP" then selTop = SearchBox() end
+            return true
+        end
         local i = LineIndex(lines)
         -- one scrolled out of sight is only shown first
         if LineInView(lines[i]) then
             if dir == "DOWN" and i == #lines then
                 GoToControls()
+                return true
+            elseif dir == "UP" and i == 1 then
+                selTop = SearchBox()
                 return true
             end
             i = math.max(1, math.min(i + (dir == "UP" and -1 or 1), #lines))
@@ -345,8 +439,8 @@ end
 
 -- Arrow key: the first press only shows where you are, the next ones move.
 -- Right past the edge of the page goes to the tabs, left comes back. On a
--- profession's page the create buttons are in between. False when there is
--- nothing further that way.
+-- profession's page the create buttons are in between, and the search box and
+-- the filter are above the list. False when there is nothing further that way.
 local function MoveInProfessions(dir)
     local moved = true
     if not active then
@@ -354,14 +448,18 @@ local function MoveInProfessions(dir)
         ProfessionPageChanged()
         local lines = not OnOverview() and Lines() or {}
         if #lines > 0 then SelectLine(lines[LineIndex(lines)]) end
+    elseif FilterMenu() then   -- it lies on top of everything else
+        moved = MoveInFilterMenu(dir)
     elseif inTabs then
         moved = MoveInTabs(dir)
     elseif OnOverview() then
         moved = MoveOnOverview(dir)
+    elseif SelectedTop() then
+        moved = MoveInTop(dir)
     elseif SelectedControl() then
         moved = MoveInControls(dir)
     else
-        selControl = nil
+        selControl, selTop = nil, nil
         moved = MoveInRecipes(dir)
     end
     ShowProfession()
@@ -430,12 +528,40 @@ local function PressRecipe()
     return PressCreate(create)
 end
 
+-- Enter in the search box puts the cursor in it, on the filter opens its menu,
+-- and on the cross resets the filters.
+local function PressTop(control)
+    if control == SearchBox() then
+        control:SetFocus()
+        HideProfessionTip()
+        return nil
+    elseif control == Filter() then
+        if not control:IsEnabled() then
+            Warn("The filters can't be changed right now.")
+            return nil
+        end
+        control:SetMenuOpen(true)
+        ShowProfession()
+        return nil
+    end
+    selTop = Filter()   -- the cross goes away
+    return "click", control
+end
+
 -- Enter: what the secure button has to do, as its type of action and what to
 -- do it with; nil when there is nothing left for it to do.
 local function PressInProfessions()
     if not active then return nil end
+    local menu, depth = FilterMenu()
+    if menu then
+        local item = ns.PressInMenu(menu, depth)
+        ShowProfession()   -- a submenu may have opened
+        if item then return "click", item end
+        return nil
+    end
     if inTabs then return PressTab() end
     if not OnOverview() then
+        if SelectedTop() then return PressTop(SelectedTop()) end
         local control = SelectedControl()
         if not control then return PressRecipe() end
         -- the number box makes as many as it says, like the button beside it
@@ -451,6 +577,20 @@ local function RecipeSelected()
     selHeader = nil
 end
 
+-- the cursor went into the search box, maybe with the mouse
+local function SearchFocused()
+    active, inTabs, selControl, selTop = true, false, nil, SearchBox()
+    HideProfessionTip()
+end
+
+-- Enter in the search box: on to what was found, once the list shows it
+local function SearchDone()
+    C_Timer.After(0, function()
+        if not ProfessionsFrame:IsVisible() or OnOverview() or SelectedTop() ~= SearchBox() then return end
+        if GoToRecipes() then ShowProfession() end
+    end)
+end
+
 -- shared with the other KeyNav files
 ns.ProfessionActive      = function() return active end
 ns.ProfessionPageChanged = ProfessionPageChanged
@@ -461,3 +601,5 @@ ns.ForgetProfession      = ForgetProfession
 ns.MoveInProfessions     = MoveInProfessions
 ns.PressInProfessions    = PressInProfessions
 ns.RecipeSelected        = RecipeSelected
+ns.SearchFocused         = SearchFocused
+ns.SearchDone            = SearchDone

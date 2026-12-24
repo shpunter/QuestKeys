@@ -5,7 +5,8 @@
 -- "Resurrect now?" at your corpse,
 -- "Equipping this item will bind it to you", "Do you want to replace" one
 -- enchantment with another, "Enchanting this item will bind it", "Do you really
--- want to reset all of your instances?", and those of the
+-- want to reset all of your instances?", "... has been blocked from an action only
+-- available to the Blizzard UI", and those of the
 -- auction house, the mailbox, the bank and the equipment sets: left and right choose a
 -- button, Enter presses the chosen one, Escape closes the question where the game
 -- allows it.
@@ -22,7 +23,8 @@
 -- to its vendor start on No as well, and so do deleting an equipment set and
 -- replacing one by a new one of the same name. Buying a bag slot at the bank starts
 -- on No too, because you can't sell it again, and so does resetting your instances,
--- because what you did in them is lost. The others start on Yes, also bidding
+-- because what you did in them is lost. When an addon is blocked the question starts on
+-- Ignore, because Disable reloads the UI. The others start on Yes, also bidding
 -- and buying out: those take two presses of Enter before the question comes.
 -- An invitation to a group can also pop up just as you press Enter. A plain one
 -- starts on nothing, like Release Spirit. One that asks for your role has a window of
@@ -308,6 +310,8 @@ local function FirstChoice(which, data)
     if ONLY_SECURE[which] then return NO_BUTTON end   -- binds it, replaces its enchantment or costs money
     if which == "DUEL_REQUESTED" then return NO_BUTTON end
     if which == "CONFIRM_RESET_INSTANCES" then return NO_BUTTON end   -- from your portrait's menu
+    -- an addon was blocked: Disable turns it off and reloads the UI, so start on Ignore
+    if which == "ADDON_ACTION_FORBIDDEN" then return NO_BUTTON end
     if which == "DEATH" then return NOTHING end   -- Release Spirit
     -- another player wants to resurrect you
     if which == "RESURRECT" or which == "RESURRECT_NO_SICKNESS" or which == "RESURRECT_NO_TIMER" then

@@ -21,6 +21,14 @@ local function Members()
     if CompactPartyFrame then
         for _, frame in ipairs(CompactPartyFrame.memberUnitFrames) do Add(frame) end
     end
+    -- you as well: the raid-style ones can show you already, the others never do
+    if #list > 0 and PlayerFrame then
+        local shown = false
+        for _, frame in ipairs(list) do
+            if UnitIsUnit(frame:GetAttribute("unit"), "player") then shown = true break end
+        end
+        if not shown then Add(PlayerFrame) end
+    end
     table.sort(list, function(a, b)
         local ax, ay = a:GetCenter()
         local bx, by = b:GetCenter()
