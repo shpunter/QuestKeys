@@ -1,7 +1,7 @@
 ## Interface: 16001
 ## Title: KeyNav
-## Notes: Arrow keys and Enter accept and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, answer a player's offer to resurrect you, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house, read and send mail, put items in the bank and take them out, open professions and craft, pick quests on the world map to track, choose where to fly at a flight master, choose and apply talents, find groups and players, answer group invitations, pick your role when the group leader asks, work BossNav's dungeon map window, open the menu of a party member with P+arrows, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
-## Version: 1.26
+## Notes: Arrow keys and Enter accept and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, answer a player's offer to resurrect you, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house, read and send mail, put items in the bank and take them out, open professions, search and filter their recipes and craft, pick quests on the world map to track, choose where to fly at a flight master, choose and apply talents, cast spells, search the spellbook and put spells on the action bars, find groups and players, answer group invitations, pick your role when the group leader asks, work BossNav's dungeon map window, open the menu of a party member with P+arrows, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
+## Version: 1.27
 KeyNav_KeyButton.lua
 KeyNav_Rewards.lua
 KeyNav_Bags.lua
@@ -25,6 +25,10 @@ KeyNav_Map.lua
 KeyNav_MapKeys.lua
 KeyNav_Talents.lua
 KeyNav_TalentKeys.lua
+KeyNav_SpellBook.lua
+KeyNav_SpellBookKeys.lua
+KeyNav_ActionBars.lua
+KeyNav_ActionBarKeys.lua
 KeyNav_Groups.lua
 KeyNav_GroupKeys.lua
 KeyNav_Flight.lua

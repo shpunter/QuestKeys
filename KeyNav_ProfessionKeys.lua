@@ -53,6 +53,7 @@ end)
 press:SetScript("PostClick", function(self)
     if self.toOverview and ProfessionsFrame.BookPage:IsShown() then DressOverview() end
     self.toOverview = false
+    if not InCombatLockdown() then ns.RefreshProfession() end   -- a filter's menu may have changed
 end)
 
 local ARROWS = {}
@@ -130,6 +131,35 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
         ns.RecipeSelected()
         Refresh()
     end, owner)
+
+    -- back on the filter once its menu closes, also with Escape or the mouse
+    list.FilterDropdown:RegisterCallback(DropdownButtonMixin.Event.OnMenuClose, function()
+        C_Timer.After(0, function()
+            if ns.crafting and not inCombat then ns.ShowProfession() end
+        end)
+    end, owner)
+
+    -- While you type, the search box has all keys. Up and down leave it, and so
+    -- does Enter, which goes on to what was found.
+    local box = list.SearchBox
+    box:HookScript("OnEditFocusGained", function()
+        if not ProfessionsFrame:IsVisible() or InCombatLockdown() then return end
+        ns.SearchFocused()
+        if ns.crafting then
+            UpdateProfessionKeys()
+        else
+            ns.GoToWindow("professions")   -- you clicked in it
+        end
+    end)
+    box:HookScript("OnArrowPressed", function(_, key)
+        if not ns.crafting or (key ~= "UP" and key ~= "DOWN") then return end
+        box:ClearFocus()
+        ns.MoveInProfessions(key)
+        UpdateProfessionKeys()
+    end)
+    box:HookScript("OnEnterPressed", function()
+        if ns.crafting then ns.SearchDone() end
+    end)
 end)
 
 
