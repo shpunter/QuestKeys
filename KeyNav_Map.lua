@@ -29,6 +29,12 @@ local function HasMapPins()
     return #Pins() > 0
 end
 
+local PinsInSight   -- below
+
+local function HasPinsInSight()
+    return #PinsInSight() > 0
+end
+
 -- middle of a pin in screen units
 local function Center(pin)
     local x, y = pin:GetCenter()
@@ -46,7 +52,7 @@ local function InSight(pin)
     return x > left and x < left + width and y > bottom and y < bottom + height
 end
 
-local function PinsInSight()
+function PinsInSight()
     local list = {}
     for _, pin in ipairs(Pins()) do
         if InSight(pin) then list[#list + 1] = pin end
@@ -189,6 +195,7 @@ end
 
 -- shared with the other KeyNav files
 ns.HasMapPins       = HasMapPins
+ns.HasPinsInSight   = HasPinsInSight
 ns.MoveOnMap        = MoveOnMap
 ns.ShowOnMap        = ShowOnMap
 ns.PressOnMap       = PressOnMap
