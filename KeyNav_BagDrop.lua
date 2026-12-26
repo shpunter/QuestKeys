@@ -8,7 +8,6 @@ local ADDON, ns = ...
 local SelectedButton = ns.SelectedButton
 
 local DISENCHANT = 13262   -- the spell
-local UNCOMMON = 2   -- from this quality up equipment can be disenchanted
 local RARE = 3   -- from this quality up the game makes you type DELETE
 
 local function Warn(text)
@@ -83,9 +82,9 @@ local function SelectedItem()
     return bag, slot, info
 end
 
--- The spell to cast and the bag and slot to cast it on, or nothing. Only
--- equipment passes: on anything else the spell would stay on the cursor and hit
--- the next item you use.
+-- The spell to cast and the bag and slot to cast it on, or nothing. Only what the
+-- Auction Magic addon says can be disenchanted passes: on anything else the spell
+-- would stay on the cursor and hit the next item you use.
 local function ItemToDisenchant()
     if not C_SpellBook.IsSpellKnown(DISENCHANT) then
         Warn("You don't know how to disenchant.")
@@ -97,9 +96,11 @@ local function ItemToDisenchant()
     end
     local bag, slot, info = SelectedItem()
     if not bag or Protected(bag, slot) then return end
-    local class = select(6, C_Item.GetItemInfoInstant(info.itemID))
-    if (class ~= Enum.ItemClass.Weapon and class ~= Enum.ItemClass.Armor)
-        or (info.quality or 0) < UNCOMMON then
+    if not AuctionMagic_CanDisenchant then
+        Warn("Turn on the Auction Magic addon to disenchant with this key.")
+        return
+    end
+    if not AuctionMagic_CanDisenchant(info.hyperlink) then
         Warn("This item can't be disenchanted.")
         return
     end

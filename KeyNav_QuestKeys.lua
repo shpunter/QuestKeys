@@ -1,6 +1,7 @@
 -- The keys for the three quest windows: Enter accepts an offered quest,
 -- continues to hand one in and completes it; the arrow keys choose the reward,
--- or between Continue and Cancel when handing one in.
+-- between Accept and Decline when a quest is offered, also one that a player
+-- shares with you, or between Continue and Cancel when handing one in.
 -- They are given back when the window closes, in combat, and while the
 -- "Destroy ...?" question is open. Meanwhile the bag keys stand back.
 -- Your saved key bindings never change.
@@ -20,13 +21,9 @@ for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     ARROWS[dir] = KeyButton("KeyNavButton" .. dir, function() MoveChoice(dir) end)
 end
 
-local ACCEPT = KeyButton("KeyNavButtonAccept", function()
-    QuestFrameAcceptButton:Click()
-end)
-
--- Handing a quest in: left and right choose Continue or Cancel, Enter presses
--- the chosen one, which gets the game's own mouse-over look.
-local onCancel = false
+-- An offered quest and handing one in: left and right choose one of the two
+-- buttons, Enter presses the chosen one, which gets the game's own mouse-over look.
+local onCancel = false   -- on Decline or Cancel
 local lit
 
 local function UnlightChoice()
@@ -36,7 +33,11 @@ end
 
 local function LightChoice()
     UnlightChoice()
-    lit = onCancel and QuestFrameGoodbyeButton or QuestFrameCompleteButton
+    if QuestFrameDetailPanel:IsVisible() then
+        lit = onCancel and QuestFrameDeclineButton or QuestFrameAcceptButton
+    else
+        lit = onCancel and QuestFrameGoodbyeButton or QuestFrameCompleteButton
+    end
     lit:LockHighlight()
 end
 
@@ -47,6 +48,10 @@ end)
 local TO_CANCEL = KeyButton("KeyNavButtonToCancel", function()
     onCancel = true
     LightChoice()
+end)
+local ACCEPT = KeyButton("KeyNavButtonAccept", function()
+    local button = onCancel and QuestFrameDeclineButton or QuestFrameAcceptButton
+    button:Click()
 end)
 local CONTINUE = KeyButton("KeyNavButtonContinue", function()
     if onCancel then
@@ -78,7 +83,8 @@ local function UpdateQuestKeys()
         SetOverrideBindingClick(owner, true, "ENTER", enter)
         SetOverrideBindingClick(owner, true, "NUMPADENTER", enter)
     end
-    if enter == CONTINUE then
+    -- a quest the game accepts by itself has no Decline
+    if enter == CONTINUE or (enter == ACCEPT and QuestFrameDeclineButton:IsShown()) then
         SetOverrideBindingClick(owner, true, "LEFT", TO_CONTINUE)
         SetOverrideBindingClick(owner, true, "RIGHT", TO_CANCEL)
         LightChoice()
@@ -95,8 +101,14 @@ local function UpdateQuestKeys()
     end
 end
 
--- every quest starts on Continue again
-QuestFrameProgressPanel:HookScript("OnHide", function() onCancel = false end)
+-- every quest starts on Accept or Continue again
+for _, panel in ipairs({ QuestFrameDetailPanel, QuestFrameProgressPanel }) do
+    panel:HookScript("OnHide", function() onCancel = false end)
+end
+-- Accept is disabled until the quest's text is all there; then it is lit anew
+QuestFrameAcceptButton:HookScript("OnEnable", function(self)
+    if lit == self then LightChoice() end
+end)
 for _, panel in ipairs({ QuestFrameDetailPanel, QuestFrameProgressPanel, QuestFrameRewardPanel }) do
     panel:HookScript("OnShow", UpdateQuestKeys)
     panel:HookScript("OnHide", UpdateQuestKeys)
