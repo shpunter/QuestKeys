@@ -23,6 +23,10 @@ local tipOpened       -- whether that had a tooltip at all
 
 -- filled by SetUpAuction
 local house, searchBox, results, categories, filter
+local isMagicList = {}   -- Auction Magic's lists of items a vendor pays more for, if that addon is on
+local isMagic = {}       -- everything in Auction Magic's windows, its lists too
+local magicCol = "BUY"   -- on a line of those lists: its quantity box ("QTY") or its Buy button ("BUY")
+local endsAt = {}        -- control -> the one lying on its right end
 local controls = {}   -- everything that isn't a list, a column header or in the menu
 local lists = {}
 local onlyEnabled = {}   -- controls that are left out while greyed out
@@ -66,6 +70,14 @@ end
 
 local function RowInView(list, index)
     return InView(list.ScrollBox, RowButton(list, index))
+end
+
+-- A line of Auction Magic's lists is never selected itself, only its quantity
+-- box or its Buy button; anything else is the line.
+local function Cell(list, button)
+    if not isMagicList[list] or not button then return button end
+    local cell = magicCol == "QTY" and button.Qty or button.BuyBtn
+    return cell or button
 end
 
 -- the page for selling an item, or nil; stacking items have a page of their own
@@ -251,11 +263,16 @@ local function RefreshAuction(moved)
         HideAuctionMarker()
         return
     end
-    if button ~= marked or not marker:IsShown() then
-        PutMarker(target, button)
-        marked = button
+    local cell = Cell(target, button)
+    if cell ~= marked or not marker:IsShown() then
+        PutMarker(target, cell)
+        marked = cell
     end
     local rowData = IsList(target) and button.rowData or nil
+    if isMagicList[target] then   -- its lines keep the auction house's own result
+        local data = button.GetElementData and button:GetElementData()
+        rowData = data and data.result or nil
+    end
     local lost = TipLost()
     local free = lost or GameTooltip:IsOwned(marker)
     if moved or (free and tipFor ~= (rowData or target)) or (lost and tipOpened) then
@@ -289,6 +306,8 @@ end
 local function Sides(frame)
     local left, bottom, width, height = frame:GetRect()
     if not left then return nil end
+    local over = endsAt[frame] and endsAt[frame]:GetLeft()
+    if over then width = over - left end
     local scale = frame:GetEffectiveScale()
     return { left = left * scale, right = (left + width) * scale,
         bottom = bottom * scale, top = (bottom + height) * scale, scale = scale }
@@ -298,7 +317,7 @@ end
 local function SidesFrom(target)
     if IsList(target) then
         local index = RowIndex(target)
-        return Sides(index and RowInView(target, index) and RowButton(target, index) or target.ScrollBox)
+        return Sides(index and RowInView(target, index) and Cell(target, RowButton(target, index)) or target.ScrollBox)
     end
     return Sides(target)
 end
@@ -321,6 +340,9 @@ local function Nearest(from, targets, dir)
         local b = target ~= from and Sides(IsList(target) and target.ScrollBox or target)
         -- a list is nearer than its headers, unless you are in those
         if b and sideways and IsHeader(target) and not IsHeader(from) then b = nil end
+        -- to and from Auction Magic's windows only sideways, but then at any height
+        local across = (isMagic[from] or false) ~= (isMagic[target] or false)
+        if across and not sideways then b = nil end
         if b then
             local ahead, aside, askew
             if dir == "LEFT" then ahead = a.left - b.right
@@ -335,7 +357,7 @@ local function Nearest(from, targets, dir)
                 askew = math.abs(a.left + a.right - b.left - b.right) / 2
             end
             if IsList(target) then askew = 0 end
-            if ahead >= -slack and (not sideways or aside == 0 or IsList(from) and IsList(target)) then
+            if ahead >= -slack and (not sideways or aside == 0 or across or IsList(from) and IsList(target)) then
                 local score = math.max(0, ahead) + aside + 0.1 * askew
                 if not bestScore or score < bestScore then best, bestScore = target, score end
             end
@@ -349,6 +371,8 @@ end
 local function EnterList(list, from, dir)
     local index = RowIndex(list)
     local sideways = dir == "LEFT" or dir == "RIGHT"
+    -- Auction Magic's lines: from the left onto the box, from the right onto Buy
+    if isMagicList[list] and sideways then magicCol = dir == "RIGHT" and "QTY" or "BUY" end
     if sideways and rows[list] and RowInView(list, index) then
         SelectRow(list, index)
         return
@@ -372,6 +396,18 @@ end
 local function MoveInAuction(dir)
     local target, targets = Current()
     if not target then return false end
+    -- on an Auction Magic line, left and right go between its box and its Buy button
+    if isMagicList[target] and RowIndex(target) and RowInView(target, RowIndex(target)) then
+        if dir == "RIGHT" and magicCol == "QTY" then
+            magicCol = "BUY"
+            RefreshAuction(true)
+            return true
+        elseif dir == "LEFT" and magicCol == "BUY" then
+            magicCol = "QTY"
+            RefreshAuction(true)
+            return true
+        end
+    end
     if IsList(target) and (dir == "UP" or dir == "DOWN") then
         local index = RowIndex(target)
         if not index then
@@ -487,7 +523,7 @@ local function PressRow(list)
     end
 end
 
-local HookBox
+local HookBox, HookMagicBox
 
 local function PressButton(button)
     if not button:IsEnabled() then
@@ -510,13 +546,32 @@ local function PressButton(button)
     end
 end
 
+-- Enter on an Auction Magic line: type in its box, or press its Buy button
+local function PressMagic(magic)
+    local index = RowIndex(magic)
+    if not index then return end
+    if not RowInView(magic, index) then   -- never unseen
+        SelectRow(magic, index)
+        return
+    end
+    local cell = Cell(magic, RowButton(magic, index))
+    if IsBox(cell) then
+        HookMagicBox(cell)
+        cell:SetFocus()
+    else
+        PressButton(cell)
+    end
+end
+
 -- Enter presses whatever is selected, or puts the cursor in it. Returns whether
 -- the next step is in the bags.
 local function PressInAuction()
     local target = Current()
     if not target then return false end
     local page = SalePage()
-    if IsList(target) then
+    if isMagicList[target] then
+        PressMagic(target)
+    elseif IsList(target) then
         PressRow(target)
     elseif IsBox(target) then
         HookBox(target)
@@ -574,6 +629,46 @@ function HookBox(box, onEnter)
         if not AuctionOpen() then return end
         box:ClearFocus()
         if onEnter then onEnter() end
+    end)
+end
+
+-- the list whose line a quantity box is on now
+local function MagicListOf(box)
+    local frame = box:GetParent()
+    while frame do
+        if isMagicList[frame] then return frame end
+        frame = frame:GetParent()
+    end
+    return nil
+end
+
+-- The quantity box of an Auction Magic line. Its lines are reused as the list
+-- scrolls, so the box stands for whichever line it is on when you type in it.
+-- Up and down leave it for the line above or below; Enter goes on to its Buy.
+function HookMagicBox(box)
+    if hooked[box] then return end
+    hooked[box] = true
+    box:HookScript("OnEditFocusGained", function(self)
+        local magic = AuctionOpen() and MagicListOf(self)
+        if not magic then return end
+        local row = self:GetParent()
+        local index = row.GetElementDataIndex and row:GetElementDataIndex()
+        if index then rows[magic] = index end
+        selected, magicCol = magic, "QTY"
+        if not ns.auctioning then ns.GoToWindow("auction") end   -- you clicked in it
+        RefreshAuction(true)
+    end)
+    box:HookScript("OnArrowPressed", function(_, key)
+        if not ns.auctioning or (key ~= "UP" and key ~= "DOWN") then return end
+        box:ClearFocus()
+        MoveInAuction(key)
+    end)
+    box:HookScript("OnEnterPressed", function()
+        local magic = AuctionOpen() and MagicListOf(box)
+        if not magic then return end
+        box:ClearFocus()
+        magicCol = "BUY"
+        Select(magic)
     end)
 end
 
@@ -668,8 +763,66 @@ local function SetUpAuction()
     HookBox(searchBox, GoToResults)   -- the game itself starts the search
 end
 
+-- the words another addon put next to its checkbox, if any
+local function CheckLabel(check)
+    for _, region in ipairs({ check:GetRegions() }) do
+        if region:GetObjectType() == "FontString" then
+            local text = region:GetText()
+            if text and text ~= "" then return text end
+        end
+    end
+    return nil
+end
+
+-- Checkboxes other addons put on the search bar, such as "Vendor > AH". They
+-- may be made after SetUpAuction, so this looks again on every visit.
+local function AddAddonChecks()
+    for _, child in ipairs({ house.SearchBar:GetChildren() }) do
+        if child:GetObjectType() == "CheckButton" and not tContains(controls, child) then
+            controls[#controls + 1] = child
+            local label = CheckLabel(child)
+            hints[child] = label and ("Enter: tick or untick " .. label) or "Enter: tick or untick"
+        end
+    end
+end
+
+-- Auction Magic's windows beside the auction house: a panel with a spending
+-- limit, boxes for the least profit and buttons, and under it a window per category with a title that folds
+-- it, a Scan button and a list. It makes them on the first visit.
+local function AddMagic()
+    local panel = AuctionMagicFrame
+    if not (panel and panel.Windows) then return end
+    local function Add(control, hint)
+        if not control or isMagic[control] then return end
+        isMagic[control] = true
+        controls[#controls + 1] = control
+        hints[control] = hint
+    end
+    if panel.LimitBox and not isMagic[panel.LimitBox] then
+        Add(panel.LimitBox, "Enter: type the most to spend, such as 1g 20s")
+        HookBox(panel.LimitBox)
+    end
+    for i, box in ipairs(panel.ProfitBoxes or {}) do   -- gold, silver and copper
+        Add(box, "Enter: type the least profit, in " .. (({ "gold", "silver", "copper" })[i] or "coins"))
+        HookBox(box)
+    end
+    for _, button in ipairs(panel.Buttons or {}) do Add(button) end
+    for _, window in ipairs(panel.Windows) do
+        Add(window.Title, "Enter: fold or unfold " .. window.category)
+        Add(window.ScanButton, "Enter: scan " .. window.category .. ", or stop")
+        endsAt[window.Title] = window.ScanButton
+        local list = window.Body
+        if list and list.ScrollBox and not isMagic[list] then
+            isMagic[list], isMagicList[list] = true, true
+            lists[#lists + 1] = list
+        end
+    end
+end
+
 -- every visit starts on the search box
 local function StartAuction()
+    AddAddonChecks()
+    AddMagic()
     selected = searchBox
     RefreshAuction(false)
 end

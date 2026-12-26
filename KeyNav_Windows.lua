@@ -35,15 +35,21 @@ function ns.HasKeys(name)
     return order[#order] == name
 end
 
--- middle of a window from left to right, in screen units
+-- Middle of a window from left to right, in screen units. A part put out of sight
+-- does not count: the Bag addon keeps the reagent bag open far left of the screen,
+-- and that would put the bags to the left of every other window.
 local function CenterX(name)
     local low, high
+    local screenRight = UIParent:GetRight() * UIParent:GetEffectiveScale()
     for _, frame in ipairs(windows[name].frames()) do
         local left, _, width = frame:GetRect()
         if left and frame:IsVisible() then
             local scale = frame:GetEffectiveScale()
-            low = math.min(low or math.huge, left * scale)
-            high = math.max(high or -math.huge, (left + width) * scale)
+            local from, to = left * scale, (left + width) * scale
+            if to > 0 and from < screenRight then
+                low = math.min(low or math.huge, from)
+                high = math.max(high or -math.huge, to)
+            end
         end
     end
     return low and (low + high) / 2 or 0
