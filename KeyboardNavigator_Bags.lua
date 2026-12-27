@@ -5,8 +5,8 @@ local ADDON, ns = ...
 
 -- every window that can hold bag slots; the game shows one set or the other
 local BAG_FRAMES = { ContainerFrameCombinedBags }
-for i = 1, 7 do
-    BAG_FRAMES[#BAG_FRAMES + 1] = _G["ContainerFrame" .. i]
+for i = 1, NUM_CONTAINER_FRAMES or 13 do
+    BAG_FRAMES[#BAG_FRAMES + 1] = _G["ContainerFrame" .. i]   -- some may not exist
 end
 
 -- The selection is a place, not a button: the game hands its slot buttons out
@@ -114,35 +114,7 @@ local function NextButton(list, from, dir)
     return best
 end
 
--- a frame to put around a selected button
-local function NewMarker()
-    local marker = CreateFrame("Frame")
-    marker:Hide()
-    local ring = marker:CreateTexture(nil, "OVERLAY")
-    ring:SetTexture("Interface\\AddOns\\" .. ADDON .. "\\SelectedSlot")   -- white, rounded corners
-    ring:SetVertexColor(0.2, 0.9, 1)
-    ring:SetAllPoints()
-
-    -- left and right move those sides of the frame to the right, for a button
-    -- that looks narrower or wider than it is
-    function marker:PutOn(button, left, right)
-        -- on a wide button only the middle stretches, not the corners
-        if button:GetWidth() > 1.5 * button:GetHeight() then
-            ring:SetTextureSliceMargins(10, 10, 10, 10)
-        else
-            ring:ClearTextureSlice()
-        end
-        self:SetParent(button)
-        self:SetFrameLevel(button:GetFrameLevel() + 10)
-        self:ClearAllPoints()
-        self:SetPoint("TOPLEFT", button, -2 + (left or 0), 2)
-        self:SetPoint("BOTTOMRIGHT", button, 2 + (right or 0), -2)
-        self:Show()
-    end
-    return marker
-end
-
-local marker = NewMarker()
+local marker = ns.NewMarker()
 
 -- Whether a tooltip we opened is gone, though nothing else on screen needs it.
 -- The game takes the tooltip for whatever passes under the mouse in the world,
@@ -322,7 +294,6 @@ ns.MoveSelection  = MoveSelection
 ns.ShowSelection  = ShowSelection
 ns.MarkSelected   = MarkSelected
 ns.KeepWindow     = KeepWindow
-ns.NewMarker      = NewMarker
 ns.TipLost        = TipLost
 ns.RefreshMarker  = RefreshMarker
 ns.HideMarker     = HideMarker

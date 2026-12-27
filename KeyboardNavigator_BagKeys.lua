@@ -97,21 +97,7 @@ local ARROWS = {}
 local function UpdateKeys()
     local hasKeys = ns.HasKeys("bags")   -- also in combat, to know what opened last
     if InCombatLockdown() then return end
-    ns.UpdateTrainerKeys()   -- only one of these windows has the keys
-    ns.UpdateMerchantKeys()
-    ns.UpdateAuctionKeys()
-    ns.UpdateMailKeys()
-    ns.UpdateBankKeys()
-    ns.UpdateMapKeys()
-    ns.UpdateFlightKeys()
-    ns.UpdateTalentKeys()
-    ns.UpdateSpellBookKeys()
-    ns.UpdateActionBarKeys()
-    ns.UpdateGroupKeys()
-    ns.UpdateFinderKeys()
-    ns.UpdateBossNavKeys()
-    ns.UpdateProfessionKeys()
-    ns.UpdateCharacterKeys()
+    ns.UpdateWindowKeys()
     ClearOverrideBindings(owner)
     if not AnyBagOpen() then
         ClearSelection()

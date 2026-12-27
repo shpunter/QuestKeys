@@ -6,41 +6,22 @@
 -- right past its edge go to the window beside it, such as the bags.
 local ADDON, ns = ...
 -- from the files loaded before this one
-local KeyButton     = ns.KeyButton
-local UpdateBagKeys = ns.UpdateBagKeys
+local KeyButton = ns.KeyButton
 
-local owner = CreateFrame("Frame")
-local inCombat = InCombatLockdown()
-
-local ARROWS = {}
 local PRESS = KeyButton("KeyNavButtonShopPress", ns.PressInShop)
 
--- gives the keys out again from scratch, for whatever is open now
-local function UpdateMerchantKeys()
-    local hasKeys = ns.HasKeys("shop")   -- also in combat, to know what opened last
-    if InCombatLockdown() then return end
-    ClearOverrideBindings(owner)
-    local shopping = hasKeys and not inCombat
-    if shopping and not ns.asking then
-        for key, button in pairs(ARROWS) do
-            SetOverrideBindingClick(owner, true, key, button)
-        end
-        if ns.ShopSelected() then
-            for _, key in ipairs({ "ENTER", "NUMPADENTER", "SHIFT-ENTER", "SHIFT-NUMPADENTER" }) do
-                SetOverrideBindingClick(owner, true, key, PRESS)
-            end
-        end
-    end
-    if shopping then
-        ns.RefreshShop()
-    else
-        ns.HideShopMarker()
-    end
-    if shopping ~= ns.shopping then
-        ns.shopping = shopping
-        UpdateBagKeys()
-    end
-end
+local keys = ns.NewWindowKeys("shop", {
+    flag = "shopping",
+    yieldsTo = "nothing",
+    bind = function(Bind)
+        if not ns.ShopSelected() then return end
+        Bind("ENTER", PRESS)
+        Bind("SHIFT-ENTER", PRESS)
+    end,
+    refresh = function() ns.RefreshShop() end,
+    hide = ns.HideShopMarker,
+})
+local UpdateMerchantKeys = keys.Update
 
 ns.AddWindow("shop", {
     isOpen = function() return MerchantFrame:IsVisible() end,
@@ -49,7 +30,7 @@ ns.AddWindow("shop", {
 })
 
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-    ARROWS[dir] = KeyButton("KeyNavButtonShop" .. dir, function()
+    keys.arrows[dir] = KeyButton("KeyNavButtonShop" .. dir, function()
         if ns.MoveInShop(dir) then
             UpdateMerchantKeys()   -- the first press also takes Enter
         else
@@ -73,13 +54,6 @@ MerchantFrame:HookScript("OnHide", function()
 end)
 -- the game redraws the window for every purchase, page and tab
 hooksecurefunc("MerchantFrame_Update", UpdateMerchantKeys)
-
-owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
-owner:RegisterEvent("PLAYER_REGEN_ENABLED")
-owner:SetScript("OnEvent", function(_, event)
-    inCombat = event == "PLAYER_REGEN_DISABLED"
-    UpdateMerchantKeys()
-end)
 
 -- shared with the other KeyboardNavigator files
 ns.UpdateMerchantKeys = UpdateMerchantKeys

@@ -4,15 +4,12 @@
 -- cannot be undone, so it always asks first. Also checks whether the selected
 -- item is one to disenchant.
 local ADDON, ns = ...
--- from the file loaded before this one
+-- from the files loaded before this one
 local SelectedButton = ns.SelectedButton
+local Warn           = ns.Warn
 
 local DISENCHANT = 13262   -- the spell
 local RARE = 3   -- from this quality up the game makes you type DELETE
-
-local function Warn(text)
-    UIErrorsFrame:AddMessage(text, 1, 0.1, 0.1)
-end
 
 local function VendorOpen()
     return MerchantFrame:IsShown()
@@ -84,22 +81,20 @@ end
 
 -- The spell to cast and the bag and slot to cast it on, or nothing. Only what the
 -- Auction Magic addon says can be disenchanted passes: on anything else the spell
--- would stay on the cursor and hit the next item you use.
+-- would stay on the cursor and hit the next item you use. That addon also knows
+-- whether the spell can be cast now.
 local function ItemToDisenchant()
-    if not C_SpellBook.IsSpellKnown(DISENCHANT) then
-        Warn("You don't know how to disenchant.")
+    if not (AuctionMagic_CanDisenchant and AuctionMagic_DisenchantProblem) then
+        Warn("Turn on the Auction Magic addon to disenchant with this key.")
         return
     end
-    if VendorOpen() or ns.AuctionOpen() or ns.MailOpen() then
-        Warn("Close the vendor, auction house or mailbox to disenchant.")
+    local problem = AuctionMagic_DisenchantProblem()   -- such as an open vendor
+    if problem then
+        Warn(problem)
         return
     end
     local bag, slot, info = SelectedItem()
     if not bag or Protected(bag, slot) then return end
-    if not AuctionMagic_CanDisenchant then
-        Warn("Turn on the Auction Magic addon to disenchant with this key.")
-        return
-    end
     if not AuctionMagic_CanDisenchant(info.hyperlink) then
         Warn("This item can't be disenchanted.")
         return
@@ -147,7 +142,6 @@ local function SellOrDestroy()
 end
 
 -- shared with the other KeyboardNavigator files
-ns.Warn             = Warn
 ns.VendorOpen       = VendorOpen
 ns.Protected        = Protected
 ns.SellOrDestroy    = SellOrDestroy

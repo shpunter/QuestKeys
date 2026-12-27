@@ -2,6 +2,7 @@
 -- The game presses it once, however long the key is down. So an arrow key that is
 -- held repeats its action here, faster and faster, until it is let go, its button
 -- loses the key, or a text box gets the keys.
+-- What the game refuses to addon code is left to its own secure buttons.
 local ADDON, ns = ...
 
 local ARROW_KEYS = { "UP", "DOWN", "LEFT", "RIGHT", "ALT-CTRL-LEFT", "ALT-CTRL-RIGHT" }
@@ -70,4 +71,37 @@ function ns.KeyButton(name, action)
         action(...)
     end)
     return name
+end
+
+-- The same with one of the game's own secure buttons, for clicks that may be refused
+-- to addon code. "findTarget" gets the mouse button and returns the button to click,
+-- or nil; "after" runs once the game has handled the click. Nothing repeats here.
+function ns.SecureClick(name, findTarget, after)
+    local button = CreateFrame("Button", name, nil, "SecureActionButtonTemplate")
+    button:RegisterForClicks("AnyDown")
+    button:SetAttribute("useOnKeyDown", true)
+    button:SetAttribute("type", "click")
+    button:SetScript("PreClick", function(self, mouseButton)
+        if InCombatLockdown() then return end
+        self:SetAttribute("clickbutton", findTarget(mouseButton))
+    end)
+    if after then
+        button:SetScript("PostClick", function()
+            if not InCombatLockdown() then after() end
+        end)
+    end
+    return name
+end
+
+-- The same for a key that may be an arrow: held down, it repeats what doesn't need
+-- the game's click.
+function ns.ClickButton(name, findTarget, after)
+    local function Again()
+        if findTarget("LeftButton") then return false end   -- waits for a real press
+        after()
+    end
+    return ns.SecureClick(name, function(mouseButton)
+        ns.StartHold(name, Again)
+        return findTarget(mouseButton)
+    end, after)
 end

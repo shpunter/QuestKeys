@@ -6,74 +6,38 @@
 -- that box has the keys.
 local ADDON, ns = ...
 -- from the files loaded before this one
-local UpdateBagKeys = ns.UpdateBagKeys
-
-local owner = CreateFrame("Frame")
-local inCombat = InCombatLockdown()
-
-local UpdateSpellBookKeys   -- below
+local SecureClick = ns.SecureClick
 
 -- Casting, switching tabs and turning pages are clicks by the game's own secure
--- button: from addon code the spells could no longer be cast. "findTarget"
--- returns the button to click, or nil.
-local function ClickButton(name, findTarget, after)
-    local button = CreateFrame("Button", name, nil, "SecureActionButtonTemplate")
-    button:RegisterForClicks("AnyDown")
-    button:SetAttribute("useOnKeyDown", true)
-    button:SetAttribute("type", "click")
-    button:SetScript("PreClick", function(self)
-        if InCombatLockdown() then return end
-        self:SetAttribute("clickbutton", findTarget())
-    end)
-    button:SetScript("PostClick", function()
-        if InCombatLockdown() then return end
-        if after then after() end
-    end)
-    return name
-end
-
-local ARROWS = {}
-local PRESS = ClickButton("KeyNavButtonSpellBookPress", ns.PressInSpellBook, function()
+-- button: from addon code the spells could no longer be cast.
+local PRESS = SecureClick("KeyNavButtonSpellBookPress", ns.PressInSpellBook, function()
     ns.ShowSpellBook()
 end)
 
 -- Alt+Enter takes the spell to the action bars
 local PICK_UP = ns.KeyButton("KeyNavButtonSpellBookPickUp", function() ns.PickUpSpell() end)
 
--- gives the keys out again from scratch, for whatever is open now
-function UpdateSpellBookKeys()
-    local hasKeys = ns.HasKeys("spellbook")   -- also in combat, to know what opened last
-    if InCombatLockdown() then return end
-    ClearOverrideBindings(owner)
-    local reading = hasKeys and not (inCombat or ns.asking or ns.questing or ns.talking)
-    if reading then
-        for key, button in pairs(ARROWS) do
-            SetOverrideBindingClick(owner, true, key, button)
-        end
-        if ns.SpellBookActive() then
-            SetOverrideBindingClick(owner, true, "ENTER", PRESS)
-            SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
-            -- Left Alt+Enter may never reach addons (it is also the window mode
-            -- shortcut), hence Ctrl+Shift+Enter as well, as in the bags.
-            for _, key in ipairs({ "ALT-ENTER", "ALT-NUMPADENTER", "CTRL-SHIFT-ENTER", "CTRL-SHIFT-NUMPADENTER" }) do
-                SetOverrideBindingClick(owner, true, key, PICK_UP)
-            end
-        end
-        ns.RefreshSpellBook()
-    else
-        ns.HideSpellBookMarker()
-    end
-    if reading ~= ns.readingSpells then
-        ns.readingSpells = reading
-        UpdateBagKeys()
-    end
-end
+ns.readingSpells = nil   -- kept by keys.Update
+local keys = ns.NewWindowKeys("spellbook", {
+    flag = "readingSpells",
+    bind = function(Bind)
+        if not ns.SpellBookActive() then return end
+        Bind("ENTER", PRESS)
+        -- Left Alt+Enter may never reach addons (it is also the window mode
+        -- shortcut), hence Ctrl+Shift+Enter as well, as in the bags.
+        Bind("ALT-ENTER", PICK_UP)
+        Bind("CTRL-SHIFT-ENTER", PICK_UP)
+    end,
+    refresh = function() ns.RefreshSpellBook() end,
+    hide = ns.HideSpellBookMarker,
+})
+local UpdateSpellBookKeys = keys.Update
 
 -- An arrow; at the edge of a page the game turns it. A held key repeats only
 -- within the page.
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     local name = "KeyNavButtonSpellBook" .. dir
-    ARROWS[dir] = ClickButton(name, function()
+    keys.arrows[dir] = SecureClick(name, function()
         ns.StartHold(name, function()
             return (ns.MoveInSpellBook(dir, false))
         end)
@@ -102,8 +66,8 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_PlayerSpells", function()
     end)
     -- another page or tab, a search, a spell learned
     EventRegistry:RegisterCallback("PlayerSpellsFrame.SpellBookFrame.DisplayedSpellsChanged", function()
-        if ns.readingSpells and not inCombat then ns.SpellsChanged() end
-    end, owner)
+        if ns.readingSpells and not keys.inCombat then ns.SpellsChanged() end
+    end, keys)
 
     -- While you type, the search box has all keys; its up and down go through
     -- what it suggests. Enter goes on to what was found.
@@ -120,18 +84,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_PlayerSpells", function()
     box:HookScript("OnEnterPressed", function()
         if not ns.readingSpells then return end
         C_Timer.After(0, function()   -- once the game shows what was found
-            if ns.readingSpells and not inCombat then ns.SpellSearchDone() end
+            if ns.readingSpells and not keys.inCombat then ns.SpellSearchDone() end
         end)
     end)
 end)
-
-
-owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
-owner:RegisterEvent("PLAYER_REGEN_ENABLED")
-owner:SetScript("OnEvent", function(_, event)
-    inCombat = event == "PLAYER_REGEN_DISABLED"
-    UpdateSpellBookKeys()
-end)
-
--- shared with the other KeyboardNavigator files
-ns.UpdateSpellBookKeys = UpdateSpellBookKeys

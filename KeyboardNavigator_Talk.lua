@@ -3,7 +3,8 @@
 -- The game has two windows for this that look alike: the gossip window, and a
 -- list on the quest window for NPCs that have nothing but quests.
 local ADDON, ns = ...
--- from the file loaded before this one
+-- from the files loaded before this one
+local InView   = ns.InView
 local ScrollTo = ns.ScrollTo
 
 local LINE_TYPES = {
@@ -110,14 +111,6 @@ local function LightLine()
     return true
 end
 
--- whether the middle of a button is inside the visible part of a scrolled list
-local function InView(scroll, button)
-    local _, y
-    if button then _, y = button:GetCenter() end
-    local top, bottom = scroll:GetTop(), scroll:GetBottom()
-    return y and top and bottom and y < top and y > bottom
-end
-
 -- A long text can push the selected line out of sight. Then a key press first
 -- brings it into view, so nothing is ever picked unseen.
 local function MoveLine(step)
@@ -148,7 +141,6 @@ local function ForgetLine()
 end
 
 -- shared with the other KeyboardNavigator files
-ns.InView      = InView
 ns.LightLine   = LightLine
 ns.UnlightLine = UnlightLine
 ns.MoveLine    = MoveLine

@@ -5,11 +5,7 @@
 -- beside it.
 local ADDON, ns = ...
 -- from the files loaded before this one
-local KeyButton     = ns.KeyButton
-local UpdateBagKeys = ns.UpdateBagKeys
-
-local owner = CreateFrame("Frame")
-local inCombat = InCombatLockdown()
+local KeyButton = ns.KeyButton
 
 -- Going to the overview makes the game refresh its skill buttons. If addon code
 -- did that, they would stop working, so the game's secure code turns the page.
@@ -56,34 +52,19 @@ press:SetScript("PostClick", function(self)
     if not InCombatLockdown() then ns.RefreshProfession() end   -- a filter's menu may have changed
 end)
 
-local ARROWS = {}
-
--- gives the keys out again from scratch, for whatever is open now
-local function UpdateProfessionKeys()
-    local hasKeys = ns.HasKeys("professions")   -- also in combat, to know what opened last
-    if InCombatLockdown() then return end
-    ClearOverrideBindings(owner)
-    local crafting = hasKeys and not (inCombat or ns.asking or ns.questing or ns.talking)
-    if crafting then
-        for key, button in pairs(ARROWS) do
-            SetOverrideBindingClick(owner, true, key, button)
-        end
-        if ns.ProfessionActive() then
-            SetOverrideBindingClick(owner, true, "ENTER", PRESS)
-            SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
-        end
-        ns.RefreshProfession()
-    else
-        ns.HideProfessionMarker()
-    end
-    if crafting ~= ns.crafting then
-        ns.crafting = crafting
-        UpdateBagKeys()
-    end
-end
+ns.crafting = nil   -- kept by keys.Update
+local keys = ns.NewWindowKeys("professions", {
+    flag = "crafting",
+    bind = function(Bind)
+        if ns.ProfessionActive() then Bind("ENTER", PRESS) end
+    end,
+    refresh = function() ns.RefreshProfession() end,
+    hide = ns.HideProfessionMarker,
+})
+local UpdateProfessionKeys = keys.Update
 
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-    ARROWS[dir] = KeyButton("KeyNavButtonProfession" .. dir, function()
+    keys.arrows[dir] = KeyButton("KeyNavButtonProfession" .. dir, function()
         local moved = ns.MoveInProfessions(dir)
         UpdateProfessionKeys()   -- the first press also takes Enter
         if not moved then ns.LeaveWindow("professions", dir) end
@@ -116,28 +97,30 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
     end)
     ProfessionsFrame.BookPage:HookScript("OnShow", PageChanged)
     ProfessionsFrame.BookPage:HookScript("OnHide", PageChanged)
-    owner:RegisterEvent("TRADE_SKILL_SHOW")   -- from one profession to another
+    local other = CreateFrame("Frame")
+    other:RegisterEvent("TRADE_SKILL_SHOW")   -- from one profession to another
+    other:SetScript("OnEvent", PageChanged)
     local function Refresh()
-        if ns.crafting and not inCombat then ns.RefreshProfession() end
+        if ns.crafting and not keys.inCombat then ns.RefreshProfession() end
     end
     local list = ProfessionsFrame.CraftingPage.RecipeList
     -- scrolling and crafting hand the buttons to other lines
-    list.ScrollBox:RegisterCallback(ScrollBoxListMixin.Event.OnUpdate, Refresh, owner)
+    list.ScrollBox:RegisterCallback(ScrollBoxListMixin.Event.OnUpdate, Refresh, keys)
     -- When the game builds the list anew, it selects the recipe again only after
     -- the update above, and OnRecipeSelected below stays silent as it's the same one.
     list.selectionBehavior:RegisterCallback(
-        SelectionBehaviorMixin.Event.OnSelectionChanged, Refresh, owner)
+        SelectionBehaviorMixin.Event.OnSelectionChanged, Refresh, keys)
     EventRegistry:RegisterCallback("ProfessionsRecipeListMixin.Event.OnRecipeSelected", function()
         ns.RecipeSelected()
         Refresh()
-    end, owner)
+    end, keys)
 
     -- back on the filter once its menu closes, also with Escape or the mouse
     list.FilterDropdown:RegisterCallback(DropdownButtonMixin.Event.OnMenuClose, function()
         C_Timer.After(0, function()
-            if ns.crafting and not inCombat then ns.ShowProfession() end
+            if ns.crafting and not keys.inCombat then ns.ShowProfession() end
         end)
-    end, owner)
+    end, keys)
 
     -- While you type, the search box has all keys. Up and down leave it, and so
     -- does Enter, which goes on to what was found.
@@ -161,18 +144,3 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_Professions", function()
         if ns.crafting then ns.SearchDone() end
     end)
 end)
-
-
-owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
-owner:RegisterEvent("PLAYER_REGEN_ENABLED")
-owner:SetScript("OnEvent", function(_, event)
-    if event == "TRADE_SKILL_SHOW" then
-        PageChanged()
-        return
-    end
-    inCombat = event == "PLAYER_REGEN_DISABLED"
-    UpdateProfessionKeys()
-end)
-
--- shared with the other KeyboardNavigator files
-ns.UpdateProfessionKeys = UpdateProfessionKeys

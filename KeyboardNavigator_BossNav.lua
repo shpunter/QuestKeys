@@ -10,6 +10,8 @@
 -- Nothing here knows the window's insides, only what is on screen, so BossNav
 -- needs nothing for it. Without that addon nothing here does anything.
 local ADDON, ns = ...
+-- from the files loaded before this one
+local Gap = ns.Gap
 
 local marker = ns.NewMarker()
 local active = false   -- whether an arrow key was pressed since the window opened
@@ -166,10 +168,6 @@ local function ListOf(line, targets)
 end
 
 ---------------------------------------------------------------- nearest that way
-
-local function Gap(low1, high1, low2, high2)
-    return math.max(0, low2 - high1, low1 - high2)
-end
 
 -- Nearest target in a direction, or nil. What lines up with the selection comes
 -- first, so that left and right stay on the same line across the columns; only

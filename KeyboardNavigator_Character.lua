@@ -1,31 +1,22 @@
 -- The character window: your equipment, the items that fit a slot, the pages to
 -- the right of it (stats, equipment sets, titles, pet), the other pages of the
 -- window (reputation, skills, PvP, currency, statistics) and the tabs down its
--- right side. Which of these is selected, moving the selection, and what Enter,
--- Shift+Enter and Delete do with it.
--- An arrow goes to whatever is nearest on screen that way; right past the edge
--- goes to the tabs, left comes back. Past the window's own edges they go to the
--- window beside it. A list counts as one thing, with a selected line of its own. The items that fit a slot lie on top: then only they count.
+-- right side. What there is, which of these is selected, and showing it. A list
+-- counts as one thing, with a selected line of its own. The items that fit a slot
+-- lie on top: then only they count. KeyboardNavigator_CharacterMoves.lua moves the
+-- selection and presses it.
 -- The slots' own mouse-over is not called here: it would leave addon data in the
 -- game's code and change the cursor.
 local ADDON, ns = ...
 -- from the files loaded before this one
-local InView  = ns.InView
-local Nearest = ns.Nearest
-local Warn    = ns.Warn
-
-local LOOK_AHEAD = 2   -- lines kept in view around the selected one; lists fade at their ends
+local Lines = ns.Lines
 
 local marker = ns.NewMarker()
-local active = false   -- whether an arrow key was pressed since the window opened
-local selected         -- slot, button, tab or list, or nil to start afresh on this page
-local cameFrom         -- what was selected before going to the tabs
-local selItem          -- selected button among the items that fit a slot
-local rows = {}        -- list -> place of its selected line
-local goOn             -- what to do after the game has handled the click, or nil
 local marked           -- what the frame is on
 local tipFor, tipState -- what our tooltip was last shown for
 local tipOwner         -- what our tooltip is attached to
+
+local rows = {}        -- list -> place of its selected line
 
 local sets     = PaperDollFrame.EquipmentManagerPane
 local titles   = PaperDollFrame.TitleManagerPane
@@ -37,6 +28,19 @@ local gear, weapons = PaperDollItemsFrame.EquipmentSlots, PaperDollItemsFrame.We
 local isSlot = { [CharacterAmmoSlot] = true }
 for _, slot in ipairs(gear) do isSlot[slot] = true end
 for _, slot in ipairs(weapons) do isSlot[slot] = true end
+
+-- what both character files work on
+local character = {
+    active = false,   -- whether an arrow key was pressed since the window opened
+    selected = nil,   -- slot, button, tab or list, or nil to start afresh on this page
+    cameFrom = nil,   -- what was selected before going to the tabs
+    selItem = nil,    -- selected button among the items that fit a slot
+    goOn = nil,       -- what to do after the game has handled the click, or nil
+    rows = rows,
+    sets = sets,
+    weapons = weapons,
+    isSlot = isSlot,
+}
 
 local function CharacterOpen()
     return CharacterFrame:IsVisible()
@@ -62,33 +66,6 @@ local function IsStats(list)
     return list == stats or list == petStats
 end
 
--- the lines of a list from top to bottom, without what is folded away
-local function Lines(list)
-    local lines = {}
-    if not list:HasDataProvider() then return lines end
-    for _, line in list:GetDataProvider():Enumerate(nil, nil, TreeDataProviderConstants.ExcludeCollapsed) do
-        lines[#lines + 1] = line
-    end
-    return lines
-end
-
--- For a header that can be folded: whether it is folded now, and the button that
--- changes it. Nil for any other line.
-local function Fold(list, line, button)
-    local folded
-    if StatisticsFrame and list == StatisticsFrame.ScrollBox then
-        if not line:GetData().isCategory then return nil end
-        folded = line:IsCollapsed()
-    elseif IsStats(list) or not line.isHeader then
-        return nil
-    elseif TokenFrame and list == TokenFrame.ScrollBox then
-        folded = not line.isHeaderExpanded
-    else
-        folded = line.isCollapsed
-    end
-    return folded or false, button.ToggleCollapseButton or button
-end
-
 -- whether a line is the one the game has chosen
 local function IsChosen(list, line)
     if list == sets.ScrollBox then
@@ -103,13 +80,6 @@ local function IsChosen(list, line)
         return line.currencyIndex == TokenFrame.selectedID
     end
     return false
-end
-
--- whether choosing a line shows its details to the right of the list
-local function HasDetails(list, line)
-    if list == ReputationFrame.ScrollBox then return not line.isHeader or line.isHeaderWithRep end
-    return (list == SkillsFrame.ScrollBox or (TokenFrame and list == TokenFrame.ScrollBox))
-        and not line.isHeader
 end
 
 -- the headers between the stats say nothing
@@ -136,26 +106,8 @@ local function RowIndex(list, lines)
     return nil
 end
 
--- the selected line's data and its button; no button while scrolled out of view
 local function SelectedRow(list)
-    local lines = Lines(list)
-    local index = RowIndex(list, lines)
-    if not index then return nil end
-    local button = list:FindFrame(lines[index])
-    return lines[index], InView(list, button) and button or nil
-end
-
--- scrolls to a line of a list and selects it
-local function SelectRow(list, index)
-    local lines = Lines(list)
-    rows[list] = index
-    for _, i in ipairs({ index - LOOK_AHEAD, index + LOOK_AHEAD, index }) do
-        if lines[i] then
-            list:ScrollToElementData(lines[i],
-                ScrollBoxConstants.AlignNearest, 0, ScrollBoxConstants.NoScrollInterpolation)
-        end
-    end
-    selected = list
+    return ns.SelectedRow(list, RowIndex)
 end
 
 ---------------------------------------------------------------- the items that fit a slot
@@ -167,7 +119,7 @@ local function OpenSlot()
     if slot and isSlot[slot] and slot.popoutButton and slot.popoutButton.flyoutLocked then
         return slot
     end
-    selItem = nil
+    character.selItem = nil
     return nil
 end
 
@@ -192,30 +144,16 @@ end
 -- button that puts what you wear in your bags.
 local function SelectedItem()
     local list = FlyoutButtons()
-    if not (selItem and tContains(list, selItem)) then
-        selItem = list[1]
+    if not (character.selItem and tContains(list, character.selItem)) then
+        character.selItem = list[1]
         for _, button in ipairs(list) do
             if IsItem(button) then
-                selItem = button
+                character.selItem = button
                 break
             end
         end
     end
-    return selItem, list
-end
-
-local BACK = { LEFT = "RIGHT", RIGHT = "LEFT", UP = "DOWN", DOWN = "UP" }
-
--- Returns the button that closes them when you go back towards the slot, or nil.
-local function MoveInFlyout(slot, dir)
-    local now, list = SelectedItem()
-    local to = now and Nearest(now, list, dir)
-    if to then
-        selItem = to
-    elseif dir == BACK[slot.flyoutDirection] then
-        return slot.popoutButton
-    end
-    return nil
+    return character.selItem, list
 end
 
 -- whether the game has anything to show for a slot
@@ -298,12 +236,12 @@ end
 -- gone, because another page opened, the selection starts afresh.
 local function Current()
     local targets = Targets()
-    if selected and not tContains(targets, selected)
-        and not (IsTab(selected) and selected:IsVisible()) then
-        selected = nil
+    if character.selected and not tContains(targets, character.selected)
+        and not (IsTab(character.selected) and character.selected:IsVisible()) then
+        character.selected = nil
     end
-    if not selected then selected = Start(targets) end
-    return selected, targets
+    if not character.selected then character.selected = Start(targets) end
+    return character.selected, targets
 end
 
 ---------------------------------------------------------------- showing it
@@ -327,7 +265,7 @@ end
 -- what can change about a selected thing so that it needs another tooltip
 local function TipState(target)
     if isSlot[target] then return GetInventoryItemLink("player", target:GetID()) end
-    if target == selItem then return target.location end
+    if target == character.selItem then return target.location end
     return target.tooltipText
 end
 
@@ -346,7 +284,7 @@ local function ShowCharacterTip(target, line, button)
     HideCharacterTip()
     tipFor, tipState = line or target, TipState(target)
     local isSet = target == sets.ScrollBox
-    if not (isSlot[target] or target == selItem or IsTab(target) or isSet) then
+    if not (isSlot[target] or target == character.selItem or IsTab(target) or isSet) then
         local enter = button:GetScript("OnEnter")
         if enter then
             tipOwner = button
@@ -360,7 +298,7 @@ local function ShowCharacterTip(target, line, button)
         ItemUtil.DisplayEquipSlotTooltip(marker, GameTooltip, target:GetID(), true, target.checkRelic)
         if target.popoutButton and HasFlyout(target) then Hint("Enter shows what fits here") end
         if CanUse(target) then Hint("Shift+Enter uses it") end
-    elseif target == selItem then
+    elseif target == character.selItem then
         if IsItem(target) then
             if not target.setTooltip then return end   -- not loaded yet
             target.setTooltip()
@@ -389,7 +327,7 @@ end
 -- only touches what changed. "moved" is whether a key was pressed; otherwise a
 -- tooltip the mouse opened is left alone.
 local function RefreshCharacter(moved)
-    if not active or not CharacterOpen() then
+    if not character.active or not CharacterOpen() then
         HideCharacterMarker()
         return
     end
@@ -422,274 +360,31 @@ local function RefreshCharacter(moved)
 end
 
 local function ForgetCharacter()
-    active, selected, cameFrom, selItem, goOn = false, nil, nil, nil, nil
-    rows = {}
+    character.active, character.selected, character.cameFrom, character.selItem, character.goOn = false, nil, nil, nil, nil
+    wipe(rows)
     HideCharacterMarker()
 end
 
----------------------------------------------------------------- moving
-
--- Into a list: to the line you were on. The first time that is where it starts,
--- or its last line when coming from below.
-local function Enter(target, dir)
-    if not IsList(target) then
-        selected = target
-        return
-    end
-    local lines = Lines(target)
-    if dir == "UP" and not rows[target] then rows[target] = #lines end
-    SelectRow(target, RowIndex(target, lines))
-end
-
--- the window has two halves: your equipment or a list, and what belongs to it
-local function IsRight(frame)
-    local x, edge = frame:GetCenter(), CharacterFrame.RightPaneHost:GetLeft()
-    return x ~= nil and edge ~= nil and x > edge
-end
-
--- The weapons overlap the ends of the columns beside them, so the way there and
--- back is fixed.
-local function Jump(from, dir)
-    if dir == "DOWN" and from == CharacterWristSlot then
-        return CharacterMainHandSlot
-    elseif dir == "DOWN" and from == CharacterTrinket1Slot then
-        return CharacterRangedSlot:IsVisible() and CharacterRangedSlot or CharacterSecondaryHandSlot
-    elseif dir == "UP" and from == CharacterMainHandSlot then
-        return CharacterWristSlot
-    elseif dir == "UP" and (tContains(weapons, from) or from == CharacterAmmoSlot) then
-        return CharacterTrinket1Slot
-    end
-    return nil
-end
-
--- the thing in the other half that is nearest in height
-local function Across(from, targets)
-    local _, y = from:GetCenter()
-    local best, bestGap
-    for _, target in ipairs(targets) do
-        local _, other = target:GetCenter()
-        if y and other and IsRight(target) ~= IsRight(from) then
-            local gap = math.abs(other - y)
-            if not bestGap or gap < bestGap then best, bestGap = target, gap end
-        end
-    end
-    return best
-end
-
--- Where an arrow leads, or nil. Up and down stay in their half; left and right
--- cross over, also when nothing there is at the same height.
-local function Neighbour(from, targets, dir)
-    if dir == "UP" or dir == "DOWN" then
-        local jump = Jump(from, dir)
-        if jump then return jump end
-        local half = {}
-        for _, target in ipairs(targets) do
-            if IsRight(target) == IsRight(from) then half[#half + 1] = target end
-        end
-        return Nearest(from, half, dir)
-    end
-    local to = Nearest(from, targets, dir)
-    if not to and IsRight(from) == (dir == "LEFT") then to = Across(from, targets) end
-    return to
-end
-
--- to the window beside this one, once the game has handled the click
-local function Leave(dir)
-    goOn = function() ns.LeaveWindow("character", dir) end
-end
-
--- In the tabs: up and down choose one, left goes back to the page.
-local function MoveInTabs(dir)
-    if dir == "UP" or dir == "DOWN" then
-        selected = Nearest(selected, Tabs(), dir) or selected
-    elseif dir == "LEFT" then
-        selected, cameFrom = cameFrom, nil
-        if IsTab((Current())) then Leave(dir) end   -- nothing to choose on the page
-    else
-        Leave(dir)
-    end
-end
-
--- Within a list. Returns whether the arrow was for the list, and the button the
--- game's secure code has to click: left and right fold a header, and right shows
--- a line's details before going there.
-local function MoveInList(list, dir)
-    local lines = Lines(list)
-    local index = RowIndex(list, lines)
-    local line, button = SelectedRow(list)
-    if not line then return false end
-    if not button then   -- scrolled away: only show it
-        SelectRow(list, index)
-        return true
-    end
-    if dir == "UP" or dir == "DOWN" then
-        local step = dir == "UP" and -1 or 1
-        local to = index + step
-        while lines[to] and not CanSelect(list, lines[to]) do to = to + step end
-        if not lines[to] then return false end
-        SelectRow(list, to)
-        return true
-    end
-    local folded, foldButton = Fold(list, line, button)
-    if folded == (dir == "RIGHT") then return true, foldButton end
-    if dir == "RIGHT" and HasDetails(list, line)
-        and not (IsChosen(list, line) and not CharacterFrame:IsRightPaneCollapsed()) then
-        return true, button
-    end
-    return false
-end
-
--- Arrow key: the first press only shows where you are, the next ones move.
--- Returns the button the game's secure code has to click, or nil.
--- CharacterPressed must follow.
-local function MoveInCharacter(dir)
-    goOn = nil
-    if not CharacterOpen() then return nil end
-    if not active then
-        active = true
-        return nil
-    end
-    local slot = OpenSlot()
-    if slot then return MoveInFlyout(slot, dir) end
-
-    local target, targets = Current()
-    if not target then return nil end
-    if IsTab(target) then
-        MoveInTabs(dir)
-        return nil
-    end
-    local from = target
-    if IsList(target) then
-        local done, click = MoveInList(target, dir)
-        if done then return click end
-        local _, button = SelectedRow(target)
-        from = button or target
-        tDeleteItem(targets, target)
-    end
-
-    local to = Neighbour(from, targets, dir)
-    if to then
-        Enter(to, dir)
-    elseif dir == "RIGHT" then
-        cameFrom = target
-        for _, tab in ipairs(Tabs()) do
-            if IsOpenTab(tab) then selected = tab end
-        end
-    elseif dir == "LEFT" then
-        Leave(dir)
-    end
-    return nil
-end
-
----------------------------------------------------------------- pressing
-
--- The tabs can't be clicked by code. The button that opens this window leads back
--- to your equipment, so the game does that itself; the other pages are opened here.
-local function PressTab(tab)
-    if IsOpenTab(tab) then   -- you are there already
-        selected, cameFrom = cameFrom, nil
-        return nil
-    end
-    local toEquipment = tab.frameName == "PaperDollFrame" and CharacterMicroButton:IsEnabled()
-    goOn = function()
-        if not toEquipment then ToggleCharacter(tab.frameName, true) end
-        selected, cameFrom = nil, nil
-    end
-    return toEquipment and CharacterMicroButton or nil
-end
-
-local function PressSlot(slot)
-    -- an item to wear, or an enchantment or poison that asks for an item
-    if CursorHasItem() or SpellIsTargeting() then return slot end
-    if not slot.popoutButton then
-        Warn("Choose your ammunition in your bags.")
-        return nil
-    end
-    if not HasFlyout(slot) then
-        Warn("You have nothing that fits here.")
-        return nil
-    end
-    return slot.popoutButton
-end
-
-local function PressRow(list)
-    local line, button = SelectedRow(list)
-    if not line then return nil end
-    if not button then   -- never unseen
-        SelectRow(list, RowIndex(list, Lines(list)))
-        return nil
-    end
-    if IsStats(list) then return nil end   -- only to read
-    local folded, foldButton = Fold(list, line, button)
-    if folded ~= nil and not line.isHeaderWithRep then return foldButton end
-    if list == sets.ScrollBox and IsChosen(list, line) then
-        if sets.EquipSet:IsEnabled() then return sets.EquipSet end
-        Warn("You are wearing this set already.")
-        return nil
-    end
-    return button
-end
-
--- Enter: the button the game's secure code has to click, or nil.
--- CharacterPressed must follow.
-local function PressInCharacter()
-    goOn = nil
-    if not active or not CharacterOpen() then return nil end
-    if OpenSlot() then return (SelectedItem()) end
-    local target = Current()
-    if not target then return nil end
-    if IsTab(target) then return PressTab(target) end
-    if isSlot[target] then return PressSlot(target) end
-    if IsList(target) then return PressRow(target) end
-    if target:IsObjectType("EditBox") then
-        target:SetFocus()
-        return nil
-    end
-    return target
-end
-
--- Shift+Enter: the number of the slot whose item the game has to use, or nil.
-local function UseInCharacter()
-    if not active or not CharacterOpen() or OpenSlot() then return nil end
-    local target = Current()
-    if not isSlot[target] then
-        Warn("Press Enter alone here.")
-    elseif not CanUse(target) then
-        Warn("There is nothing to use here.")
-    else
-        return target:GetID()
-    end
-    return nil
-end
-
--- Delete: the button that deletes the selected equipment set, or nil. The game
--- asks first.
-local function DeleteInCharacter()
-    goOn = nil
-    if not active or not CharacterOpen() or OpenSlot() then return nil end
-    if Current() ~= sets.ScrollBox then
-        Warn("Only equipment sets can be deleted here.")
-        return nil
-    end
-    local _, button = SelectedRow(sets.ScrollBox)
-    return button and button.DeleteButton
-end
-
--- after the game has handled the click
-local function CharacterPressed()
-    local after = goOn
-    goOn = nil
-    if after then after() end
-end
+-- for KeyboardNavigator_CharacterMoves.lua
+ns.character = character
+character.IsList       = IsList
+character.IsStats      = IsStats
+character.IsChosen     = IsChosen
+character.CanSelect    = CanSelect
+character.RowIndex     = RowIndex
+character.SelectedRow  = SelectedRow
+character.OpenSlot     = OpenSlot
+character.SelectedItem = SelectedItem
+character.HasFlyout    = HasFlyout
+character.Tabs         = Tabs
+character.IsTab        = IsTab
+character.IsOpenTab    = IsOpenTab
+character.Current      = Current
+character.CanUse       = CanUse
 
 -- shared with the other KeyboardNavigator files
 ns.CharacterOpen       = CharacterOpen
-ns.CharacterActive     = function() return active end
+ns.CharacterActive     = function() return character.active end
 ns.ForgetCharacter     = ForgetCharacter
 ns.RefreshCharacter    = RefreshCharacter
 ns.HideCharacterMarker = HideCharacterMarker
-ns.MoveInCharacter     = MoveInCharacter
-ns.PressInCharacter    = PressInCharacter
-ns.UseInCharacter      = UseInCharacter
-ns.DeleteInCharacter   = DeleteInCharacter
-ns.CharacterPressed    = CharacterPressed

@@ -1,11 +1,15 @@
 ## Interface: 16001
 ## Title: KeyboardNavigator
-## Notes: Arrow keys and Enter accept, decline and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, answer a player's offer to resurrect you, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house and in Auction Magic's windows beside it, read and send mail, put items in the bank and take them out, open professions, search and filter their recipes and craft, pick quests on the world map to track, go through the quest log beside it, choose where to fly at a flight master, choose and apply talents, cast spells, search the spellbook and put spells on the action bars, find groups and players, answer group invitations, pick your role when the group leader asks, work BossNav's dungeon map window, open the menu of a party member with P+arrows, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
+## Notes: Arrow keys and Enter accept, decline and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, answer a player's offer to resurrect you, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house and in Auction Magic's windows beside it, go through its lists of what you put up and bought, read and send mail, put items in the bank and take them out, open professions, search and filter their recipes and craft, pick quests on the world map to track, go through the quest log beside it, choose where to fly at a flight master, choose and apply talents, cast spells, search the spellbook and put spells on the action bars, find groups and players, answer group invitations, pick your role when the group leader asks, work BossNav's dungeon map window, open the menu of a party member with P+arrows, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
 ## Version: 1.29
 KeyboardNavigator_KeyButton.lua
+KeyboardNavigator_Show.lua
+KeyboardNavigator_Nearest.lua
+KeyboardNavigator_Lists.lua
 KeyboardNavigator_Rewards.lua
 KeyboardNavigator_Bags.lua
 KeyboardNavigator_Windows.lua
+KeyboardNavigator_WindowKeys.lua
 KeyboardNavigator_BagDrop.lua
 KeyboardNavigator_BagKeys.lua
 KeyboardNavigator_QuestKeys.lua
@@ -16,7 +20,11 @@ KeyboardNavigator_TrainerKeys.lua
 KeyboardNavigator_Merchant.lua
 KeyboardNavigator_MerchantKeys.lua
 KeyboardNavigator_Auction.lua
+KeyboardNavigator_AuctionMoves.lua
+KeyboardNavigator_AuctionPress.lua
+KeyboardNavigator_AuctionSetUp.lua
 KeyboardNavigator_AuctionKeys.lua
+KeyboardNavigator_Posted.lua
 KeyboardNavigator_Mail.lua
 KeyboardNavigator_MailKeys.lua
 KeyboardNavigator_Professions.lua
@@ -30,7 +38,11 @@ KeyboardNavigator_SpellBook.lua
 KeyboardNavigator_SpellBookKeys.lua
 KeyboardNavigator_ActionBars.lua
 KeyboardNavigator_ActionBarKeys.lua
+KeyboardNavigator_OpenMenus.lua
 KeyboardNavigator_Groups.lua
+KeyboardNavigator_GroupResults.lua
+KeyboardNavigator_GroupMoves.lua
+KeyboardNavigator_GroupPress.lua
 KeyboardNavigator_GroupKeys.lua
 KeyboardNavigator_Flight.lua
 KeyboardNavigator_FlightKeys.lua
@@ -39,6 +51,7 @@ KeyboardNavigator_FinderKeys.lua
 KeyboardNavigator_BossNav.lua
 KeyboardNavigator_BossNavKeys.lua
 KeyboardNavigator_Character.lua
+KeyboardNavigator_CharacterMoves.lua
 KeyboardNavigator_CharacterKeys.lua
 KeyboardNavigator_Bank.lua
 KeyboardNavigator_BankKeys.lua
