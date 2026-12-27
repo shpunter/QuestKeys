@@ -6,11 +6,7 @@
 -- pins; past those the arrows go to the window beside the map.
 local ADDON, ns = ...
 -- from the files loaded before this one
-local KeyButton     = ns.KeyButton
-local UpdateBagKeys = ns.UpdateBagKeys
-
-local owner = CreateFrame("Frame")
-local inCombat = InCombatLockdown()
+local KeyButton = ns.KeyButton
 
 local UpdateMapKeys   -- below
 
@@ -18,66 +14,37 @@ local UpdateMapKeys   -- below
 -- click; in the quest log the game clicks the line or button itself, so that its
 -- details leave no addon data in the map's code. With Shift held the game tracks
 -- the quest, as with the mouse.
-local PRESS = "KeyNavButtonMapPress"
-do
-    local button = CreateFrame("Button", PRESS, nil, "SecureActionButtonTemplate")
-    button:RegisterForClicks("AnyDown")
-    button:SetAttribute("useOnKeyDown", true)
-    button:SetAttribute("type", "click")
-    button:SetScript("PreClick", function(self)
-        if InCombatLockdown() then return end
-        local target
-        if ns.InList() then
-            target = ns.ListTarget()
-        else
-            ns.PressOnMap()
-        end
-        self:SetAttribute("clickbutton", target)
-    end)
-    button:SetScript("PostClick", function()
-        if InCombatLockdown() then return end
-        UpdateMapKeys()
-    end)
-end
+local PRESS = ns.SecureClick("KeyNavButtonMapPress", function()
+    if ns.InList() then return ns.ListTarget() end
+    ns.PressOnMap()
+    return nil
+end, function() UpdateMapKeys() end)
 
--- gives the keys out again from scratch, for whatever is open now
-function UpdateMapKeys()
-    local hasKeys = ns.HasKeys("map")   -- also in combat, to know what opened last
-    if InCombatLockdown() then return end
-    ClearOverrideBindings(owner)
-    local mapping = hasKeys and not (inCombat or ns.asking or ns.questing or ns.talking)
-    if mapping and ns.InList() and not ns.HasQuestList() then
-        ns.LeaveList()   -- the log was closed
-    end
-    if mapping then
-        for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-            SetOverrideBindingClick(owner, true, dir, "KeyNavButtonMap" .. dir)
-        end
+local keys = ns.NewWindowKeys("map", {
+    flag = "mapping",
+    bind = function(Bind)
+        if ns.InList() and not ns.HasQuestList() then ns.LeaveList() end   -- the log was closed
         local inList = ns.InList()
         if (inList and ns.ListSelected()) or (not inList and ns.MapSelected()) then
-            SetOverrideBindingClick(owner, true, "ENTER", PRESS)
-            SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
-            if inList then
-                SetOverrideBindingClick(owner, true, "SHIFT-ENTER", PRESS)
-                SetOverrideBindingClick(owner, true, "SHIFT-NUMPADENTER", PRESS)
-            end
+            Bind("ENTER", PRESS)
+            if inList then Bind("SHIFT-ENTER", PRESS) end
         end
-        if inList then
+    end,
+    refresh = function()
+        if ns.InList() then
             ns.HideMapMarker()
             ns.RefreshList()
         else
             ns.HideListMarker()
             ns.RefreshMapMarker()
         end
-    else
+    end,
+    hide = function()
         ns.HideMapMarker()
         ns.HideListMarker()
-    end
-    if mapping ~= ns.mapping then
-        ns.mapping = mapping
-        UpdateBagKeys()
-    end
-end
+    end,
+})
+UpdateMapKeys = keys.Update
 
 local function ToList()
     ns.HideMapMarker()
@@ -113,7 +80,7 @@ local function Move(dir)
 end
 
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-    KeyButton("KeyNavButtonMap" .. dir, function() Move(dir) end)
+    keys.arrows[dir] = KeyButton("KeyNavButtonMap" .. dir, function() Move(dir) end)
 end
 
 -- a map without pins and without its quest log has no use for the keys
@@ -167,13 +134,3 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_WorldMap", function()
         details:HookScript("OnHide", Changed)
     end
 end)
-
-owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
-owner:RegisterEvent("PLAYER_REGEN_ENABLED")
-owner:SetScript("OnEvent", function(_, event)
-    inCombat = event == "PLAYER_REGEN_DISABLED"
-    UpdateMapKeys()
-end)
-
--- shared with the other KeyboardNavigator files
-ns.UpdateMapKeys = UpdateMapKeys

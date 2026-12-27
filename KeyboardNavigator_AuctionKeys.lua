@@ -3,6 +3,7 @@
 -- has the keys. While you type in one of its boxes, that box has the keys.
 -- The auction house opens your bags as well. The keys start here; left and right
 -- past its edge go to the window beside it, such as the bags.
+-- Up past its top goes to Auction Magic's list of what you put up, if that is there.
 -- In the bags Enter puts the selected item up for sale.
 local ADDON, ns = ...
 -- from the files loaded before this one
@@ -11,50 +12,22 @@ local AuctionOpen   = ns.AuctionOpen
 local UpdateBagKeys = ns.UpdateBagKeys
 local Warn          = ns.Warn
 
-local owner = CreateFrame("Frame")
-local inCombat = InCombatLockdown()
+local PRESS
+ns.auctioning = nil   -- kept by keys.Update
 
 -- The pages of this window change in many ways: results arrive, auctions end,
 -- the game opens another page. So the frame around the selection is simply
 -- checked all the time, but only while the keys are here.
-local LOOK_AGAIN = 0.05   -- seconds
-local watch = CreateFrame("Frame")
-watch:Hide()
-local waited = 0
-watch:SetScript("OnUpdate", function(_, elapsed)
-    waited = waited + elapsed
-    if waited < LOOK_AGAIN then return end
-    waited = 0
-    ns.RefreshAuction(false)
-end)
-
-local ARROWS = {}
-local PRESS
-
--- gives the keys out again from scratch, for whatever is open now
-local function UpdateAuctionKeys()
-    local hasKeys = ns.HasKeys("auction")   -- also in combat, to know what opened last
-    if InCombatLockdown() then return end
-    ClearOverrideBindings(owner)
-    local auctioning = hasKeys and not inCombat
-    if auctioning and not ns.asking then
-        for key, button in pairs(ARROWS) do
-            SetOverrideBindingClick(owner, true, key, button)
-        end
-        SetOverrideBindingClick(owner, true, "ENTER", PRESS)
-        SetOverrideBindingClick(owner, true, "NUMPADENTER", PRESS)
-    end
-    watch:SetShown(auctioning)
-    if auctioning then
-        ns.RefreshAuction(false)
-    else
-        ns.HideAuctionMarker()
-    end
-    if auctioning ~= ns.auctioning then
-        ns.auctioning = auctioning
-        UpdateBagKeys()
-    end
-end
+local keys = ns.NewWindowKeys("auction", {
+    flag = "auctioning",
+    yieldsTo = "nothing",
+    bind = function(Bind) Bind("ENTER", PRESS) end,
+    refresh = function() ns.RefreshAuction(false) end,
+    hide = ns.HideAuctionMarker,
+    lookAgain = 0.05,   -- seconds
+    watchFirst = true,
+})
+local UpdateAuctionKeys = keys.Update
 
 ns.AddWindow("auction", {
     isOpen = AuctionOpen,
@@ -72,8 +45,13 @@ PRESS = KeyButton("KeyNavButtonAuctionPress", function()
     if ns.PressInAuction() and not ns.GoToWindow("bags") then Warn("Open your bags first.") end
 end)
 for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
-    ARROWS[dir] = KeyButton("KeyNavButtonAuction" .. dir, function()
-        if not ns.MoveInAuction(dir) then ns.LeaveWindow("auction", dir) end
+    keys.arrows[dir] = KeyButton("KeyNavButtonAuction" .. dir, function()
+        if ns.MoveInAuction(dir) then return end
+        if dir == "UP" then
+            if not ns.repeating and not ns.auction.filter:IsMenuOpen() then ns.GoToWindow("posted", dir) end
+        else
+            ns.LeaveWindow("auction", dir)
+        end
     end)
 end
 
@@ -84,7 +62,7 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_AuctionHouseUI", function()
         UpdateAuctionKeys()
         -- next frame, when the game has cleared what you searched for last time
         C_Timer.After(0, function()
-            if ns.HasKeys("auction") and not inCombat then ns.StartAuction() end
+            if ns.HasKeys("auction") and not keys.inCombat then ns.StartAuction() end
         end)
     end)
     AuctionHouseFrame:HookScript("OnHide", function()
@@ -92,13 +70,6 @@ EventUtil.ContinueOnAddOnLoaded("Blizzard_AuctionHouseUI", function()
         UpdateAuctionKeys()
         UpdateBagKeys()   -- also when the bags had the keys
     end)
-end)
-
-owner:RegisterEvent("PLAYER_REGEN_DISABLED")   -- fires just before the lock
-owner:RegisterEvent("PLAYER_REGEN_ENABLED")
-owner:SetScript("OnEvent", function(_, event)
-    inCombat = event == "PLAYER_REGEN_DISABLED"
-    UpdateAuctionKeys()
 end)
 
 -- shared with the other KeyboardNavigator files
