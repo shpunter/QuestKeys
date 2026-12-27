@@ -1,0 +1,49 @@
+## Interface: 16001
+## Title: KeyboardNavigator
+## Notes: Arrow keys and Enter accept, decline and complete quests, choose the reward, pick what to say to an NPC, set your home at an inn, answer duels, release your spirit, resurrect at your corpse or a spirit healer, answer a player's offer to resurrect you, train skills, buy, repair and sell junk at vendors, search, buy and sell at the auction house and in Auction Magic's windows beside it, read and send mail, put items in the bank and take them out, open professions, search and filter their recipes and craft, pick quests on the world map to track, go through the quest log beside it, choose where to fly at a flight master, choose and apply talents, cast spells, search the spellbook and put spells on the action bars, find groups and players, answer group invitations, pick your role when the group leader asks, work BossNav's dungeon map window, open the menu of a party member with P+arrows, change equipment, sets and titles in the character window, open the game's windows with Alt+Ctrl+arrows, and select, use, sell, disenchant or destroy items in open bags
+## Version: 1.29
+KeyboardNavigator_KeyButton.lua
+KeyboardNavigator_Rewards.lua
+KeyboardNavigator_Bags.lua
+KeyboardNavigator_Windows.lua
+KeyboardNavigator_BagDrop.lua
+KeyboardNavigator_BagKeys.lua
+KeyboardNavigator_QuestKeys.lua
+KeyboardNavigator_Talk.lua
+KeyboardNavigator_TalkKeys.lua
+KeyboardNavigator_Trainer.lua
+KeyboardNavigator_TrainerKeys.lua
+KeyboardNavigator_Merchant.lua
+KeyboardNavigator_MerchantKeys.lua
+KeyboardNavigator_Auction.lua
+KeyboardNavigator_AuctionKeys.lua
+KeyboardNavigator_Mail.lua
+KeyboardNavigator_MailKeys.lua
+KeyboardNavigator_Professions.lua
+KeyboardNavigator_ProfessionKeys.lua
+KeyboardNavigator_Map.lua
+KeyboardNavigator_QuestList.lua
+KeyboardNavigator_MapKeys.lua
+KeyboardNavigator_Talents.lua
+KeyboardNavigator_TalentKeys.lua
+KeyboardNavigator_SpellBook.lua
+KeyboardNavigator_SpellBookKeys.lua
+KeyboardNavigator_ActionBars.lua
+KeyboardNavigator_ActionBarKeys.lua
+KeyboardNavigator_Groups.lua
+KeyboardNavigator_GroupKeys.lua
+KeyboardNavigator_Flight.lua
+KeyboardNavigator_FlightKeys.lua
+KeyboardNavigator_Finder.lua
+KeyboardNavigator_FinderKeys.lua
+KeyboardNavigator_BossNav.lua
+KeyboardNavigator_BossNavKeys.lua
+KeyboardNavigator_Character.lua
+KeyboardNavigator_CharacterKeys.lua
+KeyboardNavigator_Bank.lua
+KeyboardNavigator_BankKeys.lua
+KeyboardNavigator_AskKeys.lua
+KeyboardNavigator_Menu.lua
+KeyboardNavigator_MenuKeys.lua
+KeyboardNavigator_Party.lua
+KeyboardNavigator_PartyKeys.lua
