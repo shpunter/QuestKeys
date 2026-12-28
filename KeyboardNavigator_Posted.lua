@@ -3,7 +3,8 @@
 -- and right pick one and Enter opens it. Left and right past the edge go to the window
 -- beside it. Beside the auction house the window opens by itself, right above it: up past
 -- the top of the auction house leads here, down from the tabs goes back.
--- Opened with its button or /amposted it has the keys at once, and lies over the auction
+-- While the auction house is open, Enter on something still up for auction cancels it.
+-- Opened with its button or /amposted it has the keys at once, on its open tab, and lies over the auction
 -- house, so nothing there can be selected until it closes.
 local ADDON, ns = ...
 -- from the files loaded before this one
@@ -16,6 +17,7 @@ local marker = ns.NewMarker()
 local window            -- Auction Magic makes it when it is first opened
 local tab               -- number of the selected tab, or nil while a line is selected
 local row = 1           -- place of the selected line
+local selected          -- its record
 local opened = false    -- whether you opened it yourself
 local marked            -- what the frame is on
 local tipFor            -- the record our tooltip was last shown for
@@ -34,10 +36,18 @@ local function OpenTab()
     return PanelTemplates_GetSelectedTab(window) or 1
 end
 
--- lines come and go, and an empty list has none
+-- Lines come and go, and an empty list has none. The list is also sorted again as prices
+-- come in: the selection stays on its record then, so that Enter never cancels another.
+-- One that is over left for the end of the list: the next line takes its place.
 local function Check()
     if Count() == 0 then tab = tab or OpenTab() end
+    if not tab and selected and not selected.state and window.ScrollBox:FindElementData(row) ~= selected then
+        row = window.ScrollBox:FindElementDataIndexByPredicate(function(record)
+            return record == selected
+        end) or row
+    end
     row = math.max(1, math.min(row, Count()))
+    selected = not tab and window.ScrollBox:FindElementData(row) or nil
 end
 
 -- the selected line's record, and its button if it is in view
@@ -85,7 +95,7 @@ end
 ---------------------------------------------------------------- moving and pressing
 
 local function SelectLine(index)
-    tab, row = nil, index
+    tab, row, selected = nil, index, nil
     window.ScrollBox:ScrollToElementDataIndex(index,
         ScrollBoxConstants.AlignNearest, 0, ScrollBoxConstants.NoScrollInterpolation)
 end
@@ -112,8 +122,27 @@ local function MoveInPosted(dir)
     return true
 end
 
+-- can Enter do something with the lines shown?
+local function LinesPress()
+    return ns.AuctionOpen() and window.RowsClickable ~= nil and window.RowsClickable()
+end
+
+local function PressLine()
+    if ns.repeating or not LinesPress() then return end    -- one auction for each press
+    Check()
+    local record, button = SelectedLine()
+    if button then
+        button:Click()
+    elseif record then   -- never unseen
+        SelectLine(row)
+        RefreshPosted(true)
+    end
+end
+
 local function PressInPosted()
-    local button = tab and window.TabButtons[tab]
+    if not PostedOpen() then return end
+    if not tab then return PressLine() end
+    local button = window.TabButtons[tab]
     if not button or not button:IsEnabled() then return end   -- the open one is switched off
     button:Click()
     row = 1
@@ -124,7 +153,7 @@ end
 
 local keys = ns.NewWindowKeys("posted", {
     bind = function(Bind)
-        if tab then Bind("ENTER", PRESS) end   -- on a line there is nothing to press
+        if tab or LinesPress() then Bind("ENTER", PRESS) end
     end,
     refresh = function() RefreshPosted(false) end,
     hide = HidePostedMarker,
@@ -146,7 +175,7 @@ for _, dir in ipairs({ "UP", "DOWN", "LEFT", "RIGHT" }) do
     keys.arrows[dir] = KeyButton("KeyNavButtonPosted" .. dir, function()
         if not PostedOpen() then return end
         if MoveInPosted(dir) then
-            keys.Update()   -- Enter only on the tabs
+            keys.Update()   -- Enter doesn't work on every line
         elseif opened and ns.AuctionOpen() then
             return          -- it covers the auction house
         elseif dir == "DOWN" then
@@ -164,14 +193,14 @@ EventRegistry:RegisterCallback("AuctionMagic.PostedOpened", function(_, frame, a
     if not window then
         window = frame
         window:HookScript("OnHide", function()
-            tab, row, opened = nil, 1, false
+            tab, row, selected, opened = nil, 1, nil, false
             HidePostedMarker()
             ns.UpdateBagKeys()   -- this updates all windows
         end)
     end
     opened = asked
     if asked then
-        tab, row = nil, 1
+        tab, row = OpenTab(), 1
         ns.GoToWindow("posted")
     end
     ns.UpdateBagKeys()
