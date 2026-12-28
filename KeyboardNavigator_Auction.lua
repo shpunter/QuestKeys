@@ -228,10 +228,21 @@ local function PutMarker(target, button)
     else
         marker:PutOn(button)
     end
+    if flush[button] then
+        marker:SetPoint("BOTTOMRIGHT", button, 2, 1)   -- the bottom 3 of the box are empty
+    end
     if IsList(target) then
         -- the list cuts off what sticks out, and hands its buttons to other lines
         marker:SetParent(target)
         marker:SetFrameLevel(button:GetFrameLevel() + 10)
+    end
+    -- a category's button is wider than it looks; the glow of the picked one fits what
+    -- you see, and the game moves it along when the button gets another category
+    local shape = target == auction.categories and button.SelectedTexture
+    if shape then
+        marker:ClearAllPoints()
+        marker:SetPoint("TOPLEFT", shape, -2, 2)
+        marker:SetPoint("BOTTOMRIGHT", shape, 2, -2)
     end
 end
 
