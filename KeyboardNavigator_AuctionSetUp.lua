@@ -156,10 +156,37 @@ local function AddMagic()
     end
 end
 
+-- What opens Auction Magic's Hunter window (KeyboardNavigator_Hunter.lua) and adds an item
+-- to it. These buttons lie on the auction house itself.
+local function AddHunter()
+    local hunter = AuctionMagicHunterFrame
+    if not (hunter and hunter.ToggleButton) or tContains(controls, hunter.ToggleButton) then return end
+    controls[#controls + 1] = hunter.ToggleButton
+    hints[hunter.ToggleButton] = "Enter: open or close the Hunter window"
+    for _, button in ipairs(hunter.HuntButtons) do
+        controls[#controls + 1] = button
+        hints[button] = "Enter: add this item to the Hunter window"
+        onlyEnabled[button] = true   -- greyed out once it is there
+    end
+end
+
+-- Auction Magic's row of buttons under "Create Auction", which put up one of an item for
+-- less than the lowest price. They stay selectable while greyed out: Enter says why.
+local function AddCuts()
+    for _, button in ipairs(AuctionMagicCutButtons or {}) do
+        if not tContains(controls, button) then
+            controls[#controls + 1] = button
+            hints[button] = "Enter: put up one for " .. button.cut .. "c less than the lowest price"
+        end
+    end
+end
+
 -- every visit starts on the search box
 local function StartAuction()
     AddAddonChecks()
     AddMagic()
+    AddHunter()
+    AddCuts()
     auction.selected = auction.searchBox
     RefreshAuction(false)
 end
