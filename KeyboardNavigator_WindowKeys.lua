@@ -6,7 +6,7 @@ local ADDON, ns = ...
 
 -- The windows are updated in this order.
 local ORDER = {
-    "trainer", "shop", "auction", "posted", "mail", "bank", "map", "flight", "talents", "spellbook",
+    "trainer", "shop", "auction", "posted", "hunter", "mail", "bank", "map", "flight", "talents", "spellbook",
     "actionbars", "groups", "finder", "bossnav", "professions", "character",
 }
 local updates = {}   -- name -> the function that gives out that window's keys

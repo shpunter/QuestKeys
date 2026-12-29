@@ -18,7 +18,7 @@ local inTabs = false    -- whether the selection is in the tabs or on the page
 local selTab            -- selected tab
 local selCard           -- selected skill button on the overview
 local selHeader         -- selected category in the recipes, or nil for a recipe
-local selControl        -- selected create button, number box or "Buy reagents", or nil for the list
+local selControl        -- selected create button, number box or button beside the reagents, or nil for the list
 local selTop            -- selected search box, filter or its reset cross, or nil for the list
 
 ---------------------------------------------------------------- the tabs
@@ -137,6 +137,20 @@ local function SelectLine(node)
     if button then button:Click() end
 end
 
+-- Selects the topmost recipe, not the one the game remembers from last time; the
+-- topmost category when all of them are folded.
+local function SelectFirstLine()
+    local lines = Lines()
+    local first = lines[1]
+    for _, node in ipairs(lines) do
+        if node:GetData().recipeInfo then
+            first = node
+            break
+        end
+    end
+    if first then SelectLine(first) end
+end
+
 ---------------------------------------------------------------- search and filter
 
 local function SearchBox()
@@ -193,6 +207,16 @@ local function BuyButton()
     return button and button:IsVisible() and button or nil
 end
 
+-- What Auction Magic has beside the reagents, from top to bottom: "Buy reagents", and
+-- at each reagent a button to hunt it
+local function ReagentButtons()
+    local list = { BuyButton() }
+    for _, button in ipairs(AuctionMagicHuntReagents or {}) do
+        if button:IsVisible() then list[#list + 1] = button end
+    end
+    return list
+end
+
 -- nil when the selection is in the list, also because the control is gone:
 -- not every recipe can be made several times
 local function SelectedControl()
@@ -208,6 +232,9 @@ end
 local function HideProfessionTip()
     local buy = AuctionMagicBuyReagents   -- also when it just went away
     if GameTooltip:IsOwned(marker) or (buy and GameTooltip:IsOwned(buy)) then GameTooltip:Hide() end
+    for _, button in ipairs(AuctionMagicHuntReagents or {}) do
+        if GameTooltip:IsOwned(button) then GameTooltip:Hide() end
+    end
 end
 
 -- The tooltip belongs to our marker: the skill buttons' own mouse-over code
@@ -229,8 +256,8 @@ local function ShowProfessionTip(button)
         GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
         GameTooltip:SetText(TopHint(button))
         GameTooltip:Show()
-    elseif button == BuyButton() then
-        button:GetScript("OnEnter")(button)   -- its own: what it buys, and for how much
+    elseif tContains(ReagentButtons(), button) then
+        button:GetScript("OnEnter")(button)   -- its own: what it buys and for how much, or hunts
     elseif IsNumberBox(button) then
         GameTooltip:SetOwner(marker, "ANCHOR_RIGHT")
         GameTooltip:SetText("Up and Down change how many to make")
@@ -303,10 +330,12 @@ local function LeaveTabs()
     end
 end
 
--- another page opened: start on it
+-- Another page opened: start on it, in the recipes on the first one. Until you press an
+-- arrow key the game's own selection stays.
 local function ProfessionPageChanged()
     selTab, selCard, selHeader, selControl, selTop = nil, nil, nil, nil, nil
     LeaveTabs()
+    if active and not OnOverview() then SelectFirstLine() end
     HideProfessionTip()
 end
 
@@ -323,7 +352,7 @@ local function MoveInTabs(dir)
     local tabs = Tabs()
     if dir == "LEFT" then
         local controls = Controls()
-        local control = controls[#controls] or BuyButton()
+        local control = controls[#controls] or ReagentButtons()[1]
         if control then
             inTabs, selControl = false, control
         else
@@ -354,9 +383,9 @@ local function MoveOnOverview(dir)
     return button ~= now
 end
 
--- from the list to the create buttons; to "Buy reagents" when there are none
+-- from the list to the create buttons; to those beside the reagents when there are none
 local function GoToControls()
-    selControl = Controls()[1] or BuyButton()
+    selControl = Controls()[1] or ReagentButtons()[1]
     if selControl then selTop = nil end
 end
 
@@ -396,14 +425,20 @@ local function MoveInFilterMenu(dir)
     return true
 end
 
--- Left and right go along the create buttons, up goes to "Buy reagents", or back to
--- the list without it. In the number box up and down change the number. From
--- "Buy reagents" left and up go to the list, down to the create buttons.
+-- Left and right go along the create buttons, up goes to the buttons beside the
+-- reagents, or back to the list without them. In the number box up and down change the
+-- number. Beside the reagents up and down go from "Buy reagents" along the buttons that
+-- hunt one, further down to the create buttons; left, and up from the first, to the list.
 local function MoveInControls(dir)
     local control = SelectedControl()
-    if control == BuyButton() then
+    local beside = ReagentButtons()
+    local place = tIndexOf(beside, control)
+    if place then
+        local nextTo = dir == "UP" and beside[place - 1] or dir == "DOWN" and beside[place + 1]
         if dir == "RIGHT" then
             GoToTabs()
+        elseif nextTo then
+            selControl = nextTo
         elseif dir == "DOWN" then
             local controls = Controls()
             selControl = controls[#controls] or control
@@ -424,7 +459,7 @@ local function MoveInControls(dir)
         if not control:IsEnabled() then return true end
         if dir == "UP" then control:Increment() else control:Decrement() end
     elseif dir == "UP" then
-        if BuyButton() then selControl = BuyButton() else GoToRecipes() end
+        if #beside > 0 then selControl = beside[#beside] else GoToRecipes() end
     end
     return true
 end
@@ -467,8 +502,6 @@ local function MoveInProfessions(dir)
     if not active then
         active = true
         ProfessionPageChanged()
-        local lines = not OnOverview() and Lines() or {}
-        if #lines > 0 then SelectLine(lines[LineIndex(lines)]) end
     elseif FilterMenu() then   -- it lies on top of everything else
         moved = MoveInFilterMenu(dir)
     elseif inTabs then
@@ -589,6 +622,11 @@ local function PressInProfessions()
             if control:IsEnabled() then return "click", control end
             Warn(AuctionHouseFrame and AuctionHouseFrame:IsShown() and "There is nothing to buy right now."
                 or "Open the auction house to buy reagents.")
+            return nil
+        end
+        if tContains(ReagentButtons(), control) then
+            if control:IsEnabled() then return "click", control end
+            Warn(control.disableTooltipTitle)
             return nil
         end
         -- the number box makes as many as it says, like the button beside it

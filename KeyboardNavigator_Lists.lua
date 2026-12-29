@@ -1,12 +1,16 @@
 -- The game's scrolled lists: their lines, and whether one is in view.
 local ADDON, ns = ...
 
--- whether the middle of a button is inside the visible part of a scrolled list
+-- whether the middle of a button is inside the visible part of a scrolled list; in
+-- screen units, as the button may have a scale of its own
 local function InView(scroll, button)
     local _, y
     if button then _, y = button:GetCenter() end
     local top, bottom = scroll:GetTop(), scroll:GetBottom()
-    return y and top and bottom and y < top and y > bottom
+    if not (y and top and bottom) then return false end
+    local scale = scroll:GetEffectiveScale()
+    y = y * button:GetEffectiveScale()
+    return y < top * scale and y > bottom * scale
 end
 
 -- the lines of a list from top to bottom, without what is folded away
