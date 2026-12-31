@@ -115,7 +115,7 @@ local function PressInGroups(wantMenu)
     end
     if not target:IsEnabled() then
         Warn(target == groups.listing.PostButton and WhyNotPost()
-            or target == groups.browse.RefreshButton and "Still searching."
+            or target == groups.browse.RefreshButton and (groups.Secret() and groups.HIDDEN or "Still searching.")
             or "That isn't possible right now.")
         return nil
     end
@@ -138,7 +138,8 @@ end
 local function GroupsPressed()
     GroupsMoved()
     -- a search was sent: wait for its results
-    if groups.browse and groups.browse:IsVisible() and groups.browse.searching and not OpenMenu() then
+    if groups.browse and groups.browse:IsVisible() and groups.browse.searching and not groups.Secret()
+        and not OpenMenu() then
         AwaitLines(groups.results)
     end
     RefreshGroups(true)

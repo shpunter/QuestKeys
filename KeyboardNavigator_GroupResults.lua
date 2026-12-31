@@ -10,16 +10,18 @@ local NO_ANSWER = 6   -- seconds until a search without an answer is given up
 ---------------------------------------------------------------- boss fights
 
 -- During a boss fight or a PvP match the game keeps what it knows about a listing
--- secret from addons. Lines that were filled while our keys scrolled the results
--- count as addon data, so the game's own code would raise an error on them, even
--- with the window closed: every line listens for changes to its listing. So once
--- our keys were used here, the lines are deaf until the secrecy ends, and the
--- keys leave the results alone.
+-- secret from addons. Once our keys scrolled the results, the game's own list counts
+-- as addon data, so its code would raise an error on every line it fills, even with
+-- the window closed: a search can still be answered, and every line listens for
+-- changes to its listing. So once our keys were used here, the page shows no groups
+-- and is deaf until the secrecy ends.
 local LINE_EVENT = "LFG_LIST_SEARCH_RESULT_UPDATED"
+local ANSWERS = { "LFG_LIST_SEARCH_RESULTS_RECEIVED", "LFG_LIST_SEARCH_FAILED" }
+local HIDDEN = "The game hides the groups during this fight."
 local touched = false   -- whether our keys were ever used in this window
 local secrecy = false   -- whether it is on, or about to be
-local deaf = false      -- whether the lines are deaf now
-local missed = false    -- whether the results have to be filled again afterwards
+local deaf = false      -- whether the page and its lines are deaf now
+local giveUp            -- timer, while a search has no answer
 local resultLines = {}  -- every line the game has made for the results
 
 local function Secret()
@@ -31,35 +33,41 @@ local function Deafen(line)
     line:EnableMouse(false)   -- its tooltip and a click on it need the secrets too
 end
 
-local function DeafenLines()
+local function DeafenResults()
     if deaf or not touched or not Secret() then return end
     deaf = true
     for line in pairs(resultLines) do Deafen(line) end
+    for _, event in ipairs(ANSWERS) do groups.browse:UnregisterEvent(event) end
+    groups.browse.searching = true   -- as long as this is set the game fills no lines
+    groups.browse:UpdateResults()    -- takes away those that are there
+end
+
+-- the game has shown the results, or that it is searching
+local function ResultsShown()
+    if not deaf then return end
+    groups.browse.SearchingSpinner:Hide()
+    groups.browse.NoResultsFound:SetText(HIDDEN)
+    groups.browse.NoResultsFound:Show()
 end
 
 -- our keys are about to change something in this window
 local function Touch()
     touched = true
-    DeafenLines()
+    DeafenResults()
 end
 
--- the secrecy is over: the lines listen again and show what they missed
-local function WakeLines()
+-- the secrecy is over: the page listens again and shows what it missed
+local function WakeResults()
     if not deaf or Secret() then return end
     deaf = false
     for line in pairs(resultLines) do
         line:RegisterEvent(LINE_EVENT)
         line:EnableMouse(true)
     end
-    if missed then
-        missed = false
-        groups.browse:UpdateResultList()
-        return
-    end
-    groups.browse:ValidateSelection()
-    groups.results:ForEachFrame(function(line)
-        if resultLines[line] then LFGBrowseSearchEntry_Update(line) end
-    end)
+    for _, event in ipairs(ANSWERS) do groups.browse:RegisterEvent(event) end
+    groups.browse.NoResultsFound:Hide()
+    groups.browse.searching = giveUp ~= nil   -- a search may still be on its way
+    groups.browse:UpdateResultList()
 end
 
 -- comes just before the secrecy starts and after it ends
@@ -67,9 +75,9 @@ local function SecrecyChanged(_, _, kind, state)
     if kind ~= Enum.AddOnRestrictionType.Chat then return end
     secrecy = state ~= Enum.AddOnRestrictionState.Inactive
     if secrecy then
-        DeafenLines()
+        DeafenResults()
     else
-        C_Timer.After(0, WakeLines)
+        C_Timer.After(0, WakeResults)
     end
 end
 
@@ -86,7 +94,6 @@ end
 -- would say "Searching..." forever and Refresh would stay greyed out. So the
 -- search is sent here, while Enter is still being handled.
 local ahead        -- our search: "sent", "found" or "failed"; nil when it is dealt with
-local giveUp       -- timer, while a search has no answer
 
 local function StopWaiting()
     if giveUp then giveUp:Cancel() end
@@ -97,13 +104,9 @@ end
 local function EndSearch(failed)
     StopWaiting()
     Touch()
-    groups.browse.searching, groups.browse.searchFailed = false, failed
-    if Secret() then   -- the list can't be filled now
-        missed = true
-        groups.browse.SearchingSpinner:Hide()
-        groups.browse.RefreshButton:Enable()
-        return
-    end
+    groups.browse.searchFailed = failed
+    if deaf then return end   -- WakeResults does the rest
+    groups.browse.searching = false
     groups.browse:UpdateResultList()
 end
 
@@ -135,6 +138,10 @@ end
 
 -- the game has tried to search
 local function GameSearched()
+    if deaf then   -- it did not: it believes a search is on its way
+        ahead = nil
+        return
+    end
     if not groups.browse.searching then return end
     if ahead == "found" or ahead == "failed" then
         -- Ours was answered before you were listed, so nothing more will come.
@@ -153,25 +160,32 @@ end
 
 local function SearchAnswered(_, event)
     StopWaiting()
-    if ahead then ahead = event == "LFG_LIST_SEARCH_FAILED" and "failed" or "found" end
+    local failed = event == "LFG_LIST_SEARCH_FAILED"
+    if deaf then   -- the game's page did not hear it
+        ahead = nil
+        EndSearch(failed)
+    elseif ahead then
+        ahead = failed and "failed" or "found"
+    end
 end
 
 -- once, when the game has loaded the window
 local function WatchResults()
     hooksecurefunc("LFGBrowseSearchEntry_Init", LineFilled)
+    hooksecurefunc(groups.browse, "UpdateResults", ResultsShown)
     local secrets = CreateFrame("Frame")
     secrets:RegisterEvent("ADDON_RESTRICTION_STATE_CHANGED")
     secrets:SetScript("OnEvent", SecrecyChanged)
 
     hooksecurefunc("LFGBrowse_DoSearch", GameSearched)
     local answers = CreateFrame("Frame")
-    answers:RegisterEvent("LFG_LIST_SEARCH_RESULTS_RECEIVED")
-    answers:RegisterEvent("LFG_LIST_SEARCH_FAILED")
+    for _, event in ipairs(ANSWERS) do answers:RegisterEvent(event) end
     answers:SetScript("OnEvent", SearchAnswered)
 end
 
 -- shared with the other KeyboardNavigator_Group files
 groups.Secret       = Secret
+groups.HIDDEN       = HIDDEN
 groups.Touch        = Touch
 groups.SearchAhead  = SearchAhead
 groups.WatchResults = WatchResults
